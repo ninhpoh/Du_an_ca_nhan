@@ -292,3 +292,11 @@ AI-TRAVEL-PLANNER/
 - Tự áp dụng thay đổi lịch trình do AI đề xuất mà chưa có xác nhận người dùng.
 - Tự đổi API contract, schema DB, kiến trúc hoặc dependency ngoài phạm vi task.
 - Thêm tính năng ngoài MVP khi chưa được yêu cầu.
+
+## Bản đồ (Stadia Maps + React Leaflet)
+- Hiển thị: React Leaflet. Tile: Stadia Maps raster, style cấu hình qua VITE_MAP_STYLE (mặc định alidade_smooth).
+- Tile Frontend dùng xác thực theo domain; KHÔNG đặt API key Stadia trong Frontend.
+- Geocoding/routing gọi qua Backend; key Stadia (STADIA_API_KEY) chỉ ở biến môi trường Backend. ()
+- Luôn giữ attribution (Stadia Maps, OpenMapTiles, OpenStreetMap) và import leaflet/dist/leaflet.css.
+- Mọi bản đồ dùng chung component MapView; không tạo MapContainer rải rác.
+- Gói Stadia Free chỉ cho mục đích phi thương mại; ghi chú nếu triển khai thương mại.

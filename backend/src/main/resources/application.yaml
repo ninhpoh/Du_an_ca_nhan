@@ -1,3 +1,26 @@
 spring:
   application:
     name: backend
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:dev}
+  jpa:
+    open-in-view: false
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+
+stadia:
+  geocoding:
+    base-url: ${STADIA_GEOCODING_BASE_URL:https://api.stadiamaps.com}
+    api-key: ${STADIA_API_KEY:}
+    connect-timeout-ms: ${STADIA_CONNECT_TIMEOUT_MS:2000}
+    read-timeout-ms: ${STADIA_READ_TIMEOUT_MS:3000}
+    max-retries: ${STADIA_MAX_RETRIES:2}
+    retry-backoff-ms: ${STADIA_RETRY_BACKOFF_MS:200}
+    cache-ttl-seconds: ${STADIA_CACHE_TTL_SECONDS:300}
+    cache-max-size: ${STADIA_CACHE_MAX_SIZE:500}
+    verification-threshold-km: ${STADIA_VERIFICATION_THRESHOLD_KM:2.0}
