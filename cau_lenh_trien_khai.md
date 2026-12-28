@@ -42,6 +42,7 @@ Plan CORE-01 đã duyệt. Dùng skill executing-plans triển khai từng Task 
 ```text
 Dùng skill verification-before-completion: chạy .\gradlew.bat test trong backend/ và kiểm tra migration + khởi động test context pass 100%, báo cáo diff để tôi review.
 ```
+ĐÃ XONGGGG
 
 ### 1.2. `CORE-02` — Hạ tầng Security JWT, Error Handling & API Client
 - **File đích:**
@@ -63,6 +64,7 @@ Spec CORE-02 đã duyệt. Dùng skill writing-plans viết Plan cho CORE-02 và
 ```text
 Plan CORE-02 đã duyệt. Dùng skill executing-plans triển khai từng Task theo TDD (viết test trước). Xong chạy verification-before-completion với .\gradlew.bat test và npm run typecheck && npm run build.
 ```
+ĐÃ XONGGGG
 
 ### 1.3. `CORE-03` — Frontend AppShell, Router, i18n & Công cụ Lint
 - **File đích:**
