@@ -86,6 +86,7 @@ Spec CORE-03 đã duyệt. Dùng skill writing-plans viết Plan cho CORE-03. Sa
 ### Stage Gate (Điều kiện qua Giai đoạn 0)
 - `cd backend; .\gradlew.bat test` → **PASS** (toàn bộ test kể cả `BackendApplicationTests`).
 - `cd frontend; npm run lint; npm run typecheck; npm run build` → **PASS**.
+ĐÃ XONGGGG
 
 ---
 

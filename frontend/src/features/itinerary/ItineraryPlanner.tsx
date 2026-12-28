@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useMemo, useRef, useState } from "react"
 import {
   CalendarDays,
   Clock,
@@ -251,16 +251,12 @@ export default function ItineraryPlanner() {
     )
   }
 
-  useEffect(() => {
-    if (!currentDay) return
-    if (
-      activeActivityId &&
-      currentDay.activities.some((activity) => activity.id === activeActivityId)
-    ) {
-      return
-    }
-    setActiveActivityId(currentDay.activities[0]?.id ?? null)
-  }, [activeActivityId, currentDay])
+  const resolvedActiveActivityId =
+    currentDay &&
+    activeActivityId &&
+    currentDay.activities.some((activity) => activity.id === activeActivityId)
+      ? activeActivityId
+      : (currentDay?.activities[0]?.id ?? null)
 
   return (
     <div className="flex flex-col gap-5">
@@ -357,7 +353,7 @@ export default function ItineraryPlanner() {
 
           <ul className="flex flex-col gap-3" aria-label={`Hoạt động ngày ${currentDay.dayNumber}`}>
             {currentDay.activities.map((activity, index) => {
-              const isSelected = activity.id === activeActivityId
+              const isSelected = activity.id === resolvedActiveActivityId
               const markerOrder = markerOrderByActivityId.get(activity.id)
               const hasCoord = markerOrder !== undefined
 
@@ -477,7 +473,7 @@ export default function ItineraryPlanner() {
           <div className="lg:sticky lg:top-6">
             <MapView
               points={mapPoints}
-              activeId={activeActivityId}
+              activeId={resolvedActiveActivityId}
               onSelect={handleSelectFromMap}
               className="h-[420px] lg:h-[540px]"
             />

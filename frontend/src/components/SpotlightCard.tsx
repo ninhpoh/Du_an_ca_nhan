@@ -120,9 +120,9 @@ const SpotlightCard = ({
     grain: clamp(grain, 0, 1)
   };
   const settingsRef = useRef<SpotlightSettings>(settings);
-  settingsRef.current = settings;
 
   useEffect(() => {
+    settingsRef.current = settings;
     wakeRef.current?.();
   });
 
