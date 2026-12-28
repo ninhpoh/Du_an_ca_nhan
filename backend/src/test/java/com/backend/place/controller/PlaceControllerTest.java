@@ -12,6 +12,8 @@ import com.backend.common.exception.GlobalExceptionHandler;
 import com.backend.config.SecurityConfig;
 import com.backend.place.client.StadiaGeocodingClient;
 import com.backend.place.dto.PlaceSearchResultDto;
+import com.backend.security.JwtAuthenticationFilter;
+import com.backend.security.JwtService;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -22,7 +24,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 @WebMvcTest(PlaceController.class)
-@Import({SecurityConfig.class, GlobalExceptionHandler.class})
+@Import({SecurityConfig.class, JwtAuthenticationFilter.class, GlobalExceptionHandler.class})
 class PlaceControllerTest {
 
     @Autowired
@@ -30,6 +32,9 @@ class PlaceControllerTest {
 
     @MockitoBean
     private StadiaGeocodingClient stadiaGeocodingClient;
+
+    @MockitoBean
+    private JwtService jwtService;
 
     @Test
     void shouldRejectUnauthenticatedRequestWith401() throws Exception {
