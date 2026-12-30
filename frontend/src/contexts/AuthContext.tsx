@@ -10,6 +10,7 @@ import {
   registerUnauthorizedHandler,
   tokenStorage,
 } from "@/services/api-client"
+import { authApi } from "@/services/auth-api"
 import { AuthContext } from "./auth-context"
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -29,6 +30,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const logout = useCallback(() => {
+    if (tokenStorage.getAccessToken()) {
+      void authApi.logout().catch(() => undefined)
+    }
     tokenStorage.clearTokens()
     setIsAuthenticated(false)
   }, [])

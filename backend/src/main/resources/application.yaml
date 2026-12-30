@@ -24,3 +24,14 @@ stadia:
     cache-ttl-seconds: ${STADIA_CACHE_TTL_SECONDS:300}
     cache-max-size: ${STADIA_CACHE_MAX_SIZE:500}
     verification-threshold-km: ${STADIA_VERIFICATION_THRESHOLD_KM:2.0}
+
+app:
+  ai:
+    gemini:
+      base-url: ${GEMINI_BASE_URL:https://generativelanguage.googleapis.com/v1beta}
+      api-key: ${GEMINI_API_KEY:}
+      model: ${GEMINI_MODEL:gemini-3.5-flash-lite}
+      connect-timeout-ms: ${GEMINI_CONNECT_TIMEOUT_MS:5000}
+      read-timeout-ms: ${GEMINI_READ_TIMEOUT_MS:30000}
+      max-retries: ${GEMINI_MAX_RETRIES:2}
+      retry-backoff-ms: ${GEMINI_RETRY_BACKOFF_MS:500}

@@ -74,7 +74,7 @@
 
 ## 2. GIAI ĐOẠN 1 — Xác thực tài khoản MVP (`FR-001` → `FR-003`)
 
-### 2.1. `FR-001` — Register (Đăng ký tài khoản)
+### 2.1. `FR-001` — Register (Đăng ký tài khoản) ****
 ```text
 Đọc AGENTS.md, DESIGN.md, Spec docs/superpowers/specs/2026-12-28-fr-001-register-design.md và Plan docs/superpowers/plans/2026-12-28-fr-001-register.md.
 Plan FR-001 đã được duyệt. Dùng skill executing-plans triển khai từng Task theo đúng TDD:
@@ -83,7 +83,7 @@ Plan FR-001 đã được duyệt. Dùng skill executing-plans triển khai từ
 Xong dùng verification-before-completion chạy .\gradlew.bat test (backend/) và npm run lint; npm run typecheck; npm run build (frontend/), báo cáo git diff --stat.
 ```
 
-### 2.2. `FR-002` — Login (Đăng nhập)
+### 2.2. `FR-002` — Login (Đăng nhập) ****
 ```text
 Đọc AGENTS.md, DESIGN.md, Spec docs/superpowers/specs/2026-12-28-fr-002-login-design.md và Plan docs/superpowers/plans/2026-12-28-fr-002-login.md.
 Plan FR-002 đã được duyệt. Dùng skill executing-plans triển khai từng Task theo đúng TDD:
@@ -92,7 +92,7 @@ Plan FR-002 đã được duyệt. Dùng skill executing-plans triển khai từ
 Xong dùng verification-before-completion chạy .\gradlew.bat test (backend/) và npm run lint; npm run typecheck; npm run build (frontend/), báo cáo git diff --stat.
 ```
 
-### 2.3. `FR-003` — Logout (Đăng xuất)
+### 2.3. `FR-003` — Logout (Đăng xuất) ****
 ```text
 Đọc AGENTS.md, Spec docs/superpowers/specs/2026-12-28-fr-003-logout-design.md và Plan docs/superpowers/plans/2026-12-28-fr-003-logout.md.
 Plan FR-003 đã được duyệt. Dùng skill executing-plans triển khai từng Task theo đúng TDD:
@@ -106,7 +106,7 @@ Xong dùng verification-before-completion chạy .\gradlew.bat test (backend/) v
 
 ## 3. GIAI ĐOẠN 2 — Khám phá điểm đến & Quản lý chuyến đi (`FR-007`, `FR-008`, `FR-012` → `FR-016`)
 
-### 3.1. `FR-012` — Create Trip & Trip Builder (`UI-006`)
+### 3.1. `FR-012` — Create Trip & Trip Builder (`UI-006`) ****
 ```text
 Đọc AGENTS.md, DESIGN.md (mục 4), Spec docs/superpowers/specs/2026-12-28-fr-012-create-trip-design.md và Plan docs/superpowers/plans/2026-12-28-fr-012-create-trip.md.
 Plan FR-012 đã được duyệt. Dùng skill executing-plans triển khai từng Task theo đúng TDD:
@@ -115,7 +115,7 @@ Plan FR-012 đã được duyệt. Dùng skill executing-plans triển khai từ
 Xong dùng verification-before-completion chạy .\gradlew.bat test (backend/) và npm run lint; npm run typecheck; npm run build (frontend/), báo cáo git diff --stat.
 ```
 
-### 3.2. `FR-015` — List Trips / Dashboard (`UI-004`)
+### 3.2. `FR-015` — List Trips / Dashboard (`UI-004`) ****
 ```text
 Đọc AGENTS.md, DESIGN.md, Spec docs/superpowers/specs/2026-12-28-fr-015-list-trips-design.md và Plan docs/superpowers/plans/2026-12-28-fr-015-list-trips.md.
 Plan FR-015 đã được duyệt. Dùng skill executing-plans triển khai từng Task theo đúng TDD:
@@ -124,7 +124,7 @@ Plan FR-015 đã được duyệt. Dùng skill executing-plans triển khai từ
 Xong dùng verification-before-completion chạy .\gradlew.bat test (backend/) và npm run lint; npm run typecheck; npm run build (frontend/), báo cáo git diff --stat.
 ```
 
-### 3.3. `FR-016` — Trip Detail (`UI-007`)
+### 3.3. `FR-016` — Trip Detail (`UI-007`) ****
 ```text
 Đọc AGENTS.md, DESIGN.md, Spec docs/superpowers/specs/2026-12-28-fr-016-trip-detail-design.md và Plan docs/superpowers/plans/2026-12-28-fr-016-trip-detail.md.
 Plan FR-016 đã được duyệt. Dùng skill executing-plans triển khai từng Task theo đúng TDD:
@@ -133,7 +133,7 @@ Plan FR-016 đã được duyệt. Dùng skill executing-plans triển khai từ
 Xong dùng verification-before-completion chạy .\gradlew.bat test (backend/) và npm run lint; npm run typecheck; npm run build (frontend/), báo cáo git diff --stat.
 ```
 
-### 3.4. `FR-013` — Edit Trip (Chỉnh sửa chuyến đi)
+### 3.4. `FR-013` — Edit Trip (Chỉnh sửa chuyến đi) ****
 ```text
 Đọc AGENTS.md, Spec docs/superpowers/specs/2026-12-28-fr-013-edit-trip-design.md và Plan docs/superpowers/plans/2026-12-28-fr-013-edit-trip.md.
 Plan FR-013 đã được duyệt. Dùng skill executing-plans triển khai từng Task theo đúng TDD:
@@ -142,7 +142,7 @@ Plan FR-013 đã được duyệt. Dùng skill executing-plans triển khai từ
 Xong dùng verification-before-completion chạy .\gradlew.bat test (backend/) và npm run lint; npm run typecheck; npm run build (frontend/), báo cáo git diff --stat.
 ```
 
-### 3.5. `FR-007` — Search Destination (Tìm kiếm điểm đến)
+### 3.5. `FR-007` — Search Destination (Tìm kiếm điểm đến) ****
 ```text
 Đọc AGENTS.md, Spec docs/superpowers/specs/2026-12-28-fr-007-search-destination-design.md và Plan docs/superpowers/plans/2026-12-28-fr-007-search-destination.md.
 Plan FR-007 đã được duyệt. Dùng skill executing-plans triển khai từng Task theo đúng TDD:
@@ -151,7 +151,7 @@ Plan FR-007 đã được duyệt. Dùng skill executing-plans triển khai từ
 Xong dùng verification-before-completion chạy .\gradlew.bat test (backend/) và npm run lint; npm run typecheck; npm run build (frontend/), báo cáo git diff --stat.
 ```
 
-### 3.6. `FR-008` — Destination Detail (`UI-005`)
+### 3.6. `FR-008` — Destination Detail (`UI-005`) ****
 ```text
 Đọc AGENTS.md, DESIGN.md, Spec docs/superpowers/specs/2026-12-28-fr-008-destination-detail-design.md và Plan docs/superpowers/plans/2026-12-28-fr-008-destination-detail.md.
 Plan FR-008 đã được duyệt. Dùng skill executing-plans triển khai từng Task theo đúng TDD:
@@ -164,7 +164,7 @@ Xong dùng verification-before-completion chạy .\gradlew.bat test (backend/) v
 
 ## 4. GIAI ĐOẠN 3 — AI tạo lịch trình & Itinerary Planner
 
-### 4.1. `FR-018` — Generate Itinerary (Core AI Gateway + Schema Validator)
+### 4.1. `FR-018` — Generate Itinerary (Core AI Gateway + Schema Validator) ****
 ```text
 Đọc AGENTS.md (mục 5, 6, 18, 19), Spec docs/superpowers/specs/2026-12-28-fr-018-generate-itinerary-design.md và Plan docs/superpowers/plans/2026-12-28-fr-018-generate-itinerary.md.
 Plan FR-018 đã được duyệt. Dùng skill subagent-driven-development triển khai và review kỹ từng Task theo đúng TDD:

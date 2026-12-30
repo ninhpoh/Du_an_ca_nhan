@@ -1,12 +1,10 @@
-import { AlertTriangle, CalendarDays, Compass, Plane, Wallet } from "lucide-react"
+import { Compass, Plane } from "lucide-react"
 import { Link, useLocation, useSearch } from "wouter"
 
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { useAuth } from "@/contexts/auth-context"
 import { useI18n } from "@/i18n/useI18n"
-import { formatCurrencyVND, formatDate } from "@/lib/formatters"
 
 export function LandingPage() {
   const { locale, setLocale, t } = useI18n()
@@ -140,49 +138,6 @@ export function RegisterPage() {
   )
 }
 
-export function DashboardPage() {
-  const { locale, t } = useI18n()
-  const sampleDate = formatDate("2026-12-30T00:00:00", locale)
-  const sampleBudget = formatCurrencyVND(15_000_000, locale)
-
-  return (
-    <div className="flex flex-col gap-6">
-      <div>
-        <h1 className="font-heading text-3xl font-semibold">{t("pages.dashboardTitle")}</h1>
-        <p className="mt-1 text-sm text-muted-foreground">{t("pages.dashboardSubtitle")}</p>
-      </div>
-
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
-            <CardTitle className="text-base">{t("sample.sampleDateLabel")}</CardTitle>
-            <CalendarDays aria-hidden="true" className="size-4 text-primary" />
-          </CardHeader>
-          <CardContent>
-            <p className="font-heading text-2xl font-semibold tabular-nums">{sampleDate}</p>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
-            <CardTitle className="text-base">{t("sample.sampleBudgetLabel")}</CardTitle>
-            <Wallet aria-hidden="true" className="size-4 text-primary" />
-          </CardHeader>
-          <CardContent className="flex flex-wrap items-center gap-3">
-            <p className="font-heading text-2xl font-semibold tabular-nums">{sampleBudget}</p>
-            <Badge variant="secondary">{t("common.estimatedBadge")}</Badge>
-          </CardContent>
-        </Card>
-      </div>
-
-      <div className="flex items-center gap-2 rounded-xl border border-border bg-secondary/40 px-4 py-3 text-sm text-foreground">
-        <AlertTriangle aria-hidden="true" className="size-4 shrink-0 text-accent" />
-        <span>{t("sample.budgetOverWarning", { percent: 8 })}</span>
-      </div>
-    </div>
-  )
-}
-
 export function SimpleSectionPage({
   title,
   description,
@@ -206,6 +161,12 @@ export function SimpleSectionPage({
 export function ProfilePage() {
   const { locale, setLocale, t } = useI18n()
   const { logout } = useAuth()
+  const [, setLocation] = useLocation()
+
+  const handleLogout = () => {
+    logout()
+    setLocation("/login")
+  }
 
   return (
     <Card>
@@ -226,7 +187,7 @@ export function ProfilePage() {
           type="button"
           variant="destructive"
           className="min-h-[44px]"
-          onClick={logout}
+          onClick={handleLogout}
         >
           {t("common.logout")}
         </Button>

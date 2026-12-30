@@ -31,9 +31,14 @@ const PRIMARY_NAV_ITEMS: readonly NavItem[] = [
 ]
 
 export function AppShell({ children }: { children: ReactNode }) {
-  const [location] = useLocation()
+  const [location, setLocation] = useLocation()
   const { locale, setLocale, t } = useI18n()
   const { logout } = useAuth()
+
+  const handleLogout = () => {
+    logout()
+    setLocation("/login")
+  }
 
   const nextLocale = locale === "vi" ? "en" : "vi"
   const nextLocaleLabel =
@@ -128,7 +133,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             type="button"
             title={t("common.logout")}
             aria-label={t("common.logout")}
-            onClick={logout}
+            onClick={handleLogout}
             className="flex min-h-[44px] min-w-[44px] items-center justify-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-destructive transition-colors motion-reduce:transition-none hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 lg:justify-start"
           >
             <LogOut aria-hidden="true" className="size-5 shrink-0" />
@@ -162,7 +167,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <button
             type="button"
             aria-label={t("common.logout")}
-            onClick={logout}
+            onClick={handleLogout}
             className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-destructive transition-colors motion-reduce:transition-none hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <LogOut aria-hidden="true" className="size-5" />

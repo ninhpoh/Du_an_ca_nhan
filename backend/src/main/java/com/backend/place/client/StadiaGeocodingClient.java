@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -33,7 +34,7 @@ public class StadiaGeocodingClient {
     private final Map<String, CacheEntry> cache = new ConcurrentHashMap<>();
 
     public StadiaGeocodingClient(
-            RestClient stadiaRestClient,
+            @Qualifier("stadiaRestClient") RestClient stadiaRestClient,
             StadiaGeocodingProperties properties
     ) {
         this.stadiaRestClient = stadiaRestClient;

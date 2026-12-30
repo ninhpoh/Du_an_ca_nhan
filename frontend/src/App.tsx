@@ -6,14 +6,19 @@ import { PrivateRoute } from "@/components/routing/PrivateRoute"
 import { AuthProvider } from "@/contexts/AuthContext"
 import { I18nProvider } from "@/i18n/I18nContext"
 import { useI18n } from "@/i18n/useI18n"
+import ItineraryPlanner from "@/features/itinerary/ItineraryPlanner"
+import DashboardPage from "@/pages/DashboardPage"
+import DestinationDetailPage from "@/pages/DestinationDetailPage"
 import DemoPage from "@/pages/DemoPage"
+import ExplorePage from "@/pages/ExplorePage"
+import LoginPage from "@/pages/LoginPage"
+import RegisterPage from "@/pages/RegisterPage"
+import TripBuilderPage from "@/pages/TripBuilderPage"
+import TripDetailPage from "@/pages/TripDetailPage"
 import {
-  DashboardPage,
   LandingPage,
-  LoginPage,
   NotFoundPage,
   ProfilePage,
-  RegisterPage,
   SimpleSectionPage,
 } from "@/pages/PlaceholderPages"
 
@@ -42,39 +47,55 @@ function AppRoutes() {
       </Route>
       <Route path="/explore">
         <ProtectedRoute>
-          <SimpleSectionPage
-            title={t("pages.exploreTitle")}
-            description={t("pages.exploreSubtitle")}
-          />
+          <ExplorePage />
         </ProtectedRoute>
+      </Route>
+      <Route path="/destinations/:id">
+        {(params) => (
+          <ProtectedRoute>
+            <DestinationDetailPage id={params.id} />
+          </ProtectedRoute>
+        )}
       </Route>
       <Route path="/trips/new">
         <ProtectedRoute>
-          <SimpleSectionPage
-            title={t("pages.newTripTitle")}
-            description={t("pages.newTripSubtitle")}
-          />
+          <TripBuilderPage />
         </ProtectedRoute>
       </Route>
       <Route path="/trips/:id">
         {(params) => (
           <ProtectedRoute>
-            <SimpleSectionPage
-              title={t("pages.tripDetailTitle")}
-              description={t("pages.tripDetailSubtitle", { id: params.id })}
-            />
+            <TripDetailPage id={params.id} />
           </ProtectedRoute>
         )}
       </Route>
       <Route path="/trips/:id/itinerary">
-        {(params) => (
-          <ProtectedRoute>
-            <SimpleSectionPage
-              title={t("pages.itineraryTitle")}
-              description={t("pages.itinerarySubtitle", { id: params.id })}
-            />
-          </ProtectedRoute>
-        )}
+        {(params) => {
+          const tripId = /^\d+$/.test(params.id) ? Number(params.id) : NaN
+          if (!Number.isSafeInteger(tripId) || tripId <= 0) {
+            return (
+              <ProtectedRoute>
+                <NotFoundPage />
+              </ProtectedRoute>
+            )
+          }
+
+          return (
+            <ProtectedRoute>
+              <div className="flex flex-col gap-5">
+                <div>
+                  <h1 className="font-heading text-2xl font-semibold">
+                    {t("pages.itineraryTitle")}
+                  </h1>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    {t("pages.itinerarySubtitle", { id: params.id })}
+                  </p>
+                </div>
+                <ItineraryPlanner key={tripId} tripId={tripId} />
+              </div>
+            </ProtectedRoute>
+          )
+        }}
       </Route>
       <Route path="/trips/:id/budget">
         {(params) => (

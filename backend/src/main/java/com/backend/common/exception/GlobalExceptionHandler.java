@@ -27,6 +27,17 @@ public class GlobalExceptionHandler {
         return buildResponse(ex.getHttpStatus(), ex.getErrorCode(), ex.getMessage(), List.of());
     }
 
+    @ExceptionHandler(AiServiceException.class)
+    public ResponseEntity<ApiErrorResponse> handleAiServiceException(AiServiceException ex) {
+        return buildResponse(ex.getHttpStatus(), ex.getErrorCode(), ex.getMessage(), List.of());
+    }
+
+    @ExceptionHandler(AiSchemaValidationException.class)
+    public ResponseEntity<ApiErrorResponse> handleAiSchemaValidationException(AiSchemaValidationException ex) {
+        log.warn("AI payload rejected with code {}: {}", ex.getErrorCode(), ex.getMessage());
+        return buildResponse(HttpStatus.BAD_GATEWAY, ex.getErrorCode(), ex.getMessage(), ex.getDetails());
+    }
+
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<ApiErrorResponse> handleMethodArgumentNotValid(MethodArgumentNotValidException ex) {
         List<ApiErrorResponse.FieldIssue> details = ex.getBindingResult().getFieldErrors().stream()
@@ -81,6 +92,22 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(ResourceNotFoundException.class)
     public ResponseEntity<ApiErrorResponse> handleNotFound(ResourceNotFoundException ex) {
         return buildResponse(HttpStatus.NOT_FOUND, "ERR-002", ex.getMessage(), List.of());
+    }
+
+    @ExceptionHandler(DuplicateResourceException.class)
+    public ResponseEntity<ApiErrorResponse> handleDuplicateResource(DuplicateResourceException ex) {
+        List<ApiErrorResponse.FieldIssue> details = List.of(
+                new ApiErrorResponse.FieldIssue(ex.getField(), ex.getMessage())
+        );
+        return buildResponse(HttpStatus.CONFLICT, "ERR-001", ex.getMessage(), details);
+    }
+
+    @ExceptionHandler(BusinessValidationException.class)
+    public ResponseEntity<ApiErrorResponse> handleBusinessValidation(BusinessValidationException ex) {
+        List<ApiErrorResponse.FieldIssue> details = List.of(
+                new ApiErrorResponse.FieldIssue(ex.getField(), ex.getMessage())
+        );
+        return buildResponse(HttpStatus.BAD_REQUEST, "ERR-001", "Dữ liệu đầu vào không hợp lệ", details);
     }
 
     @ExceptionHandler({ForbiddenException.class, AccessDeniedException.class})

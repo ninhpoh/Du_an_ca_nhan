@@ -11,12 +11,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.backend.security.JwtAuthenticationFilter;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.test.context.ActiveProfiles;
@@ -113,6 +115,34 @@ class GlobalExceptionHandlerTest {
                 .andExpect(jsonPath("$.traceId").isNotEmpty());
     }
 
+    @Test
+    void shouldReturn503Err005OnAiServiceUnavailable() throws Exception {
+        mockMvc.perform(get("/test/ai-unavailable"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.code").value("ERR-005"))
+                .andExpect(jsonPath("$.details", hasSize(0)))
+                .andExpect(jsonPath("$.traceId").isNotEmpty());
+    }
+
+    @Test
+    void shouldReturn504Err005OnAiGatewayTimeout() throws Exception {
+        mockMvc.perform(get("/test/ai-timeout"))
+                .andExpect(status().isGatewayTimeout())
+                .andExpect(jsonPath("$.code").value("ERR-005"))
+                .andExpect(jsonPath("$.details", hasSize(0)))
+                .andExpect(jsonPath("$.traceId").isNotEmpty());
+    }
+
+    @Test
+    void shouldReturn502Err006WithDetailsOnAiSchemaValidationException() throws Exception {
+        mockMvc.perform(get("/test/ai-schema-error"))
+                .andExpect(status().isBadGateway())
+                .andExpect(jsonPath("$.code").value("ERR-006"))
+                .andExpect(jsonPath("$.details", hasSize(1)))
+                .andExpect(jsonPath("$.details[0].field").value("days"))
+                .andExpect(jsonPath("$.traceId").isNotEmpty());
+    }
+
     @RestController
     @Validated
     static class TestErrorController {
@@ -150,6 +180,32 @@ class GlobalExceptionHandlerTest {
         @GetMapping("/test/db-error")
         String dbError() {
             throw new DataIntegrityViolationException("could not execute statement; SQL [SELECT * FROM app_user]");
+        }
+
+        @GetMapping("/test/ai-unavailable")
+        String aiUnavailable() {
+            throw new AiServiceException(
+                    HttpStatus.SERVICE_UNAVAILABLE,
+                    "ERR-005",
+                    "Dịch vụ AI tạm thời không khả dụng"
+            );
+        }
+
+        @GetMapping("/test/ai-timeout")
+        String aiTimeout() {
+            throw new AiServiceException(
+                    HttpStatus.GATEWAY_TIMEOUT,
+                    "ERR-005",
+                    "Dịch vụ AI không phản hồi"
+            );
+        }
+
+        @GetMapping("/test/ai-schema-error")
+        String aiSchemaError() {
+            throw new AiSchemaValidationException(
+                    "AI trả dữ liệu sai cấu trúc",
+                    List.of(new ApiErrorResponse.FieldIssue("days", "Thiếu trường days"))
+            );
         }
     }
 
