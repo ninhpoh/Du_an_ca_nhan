@@ -1,6 +1,8 @@
 package com.backend.ai.client;
 
 import com.backend.ai.config.GeminiProperties;
+import com.backend.ai.dto.AiActivitySuggestionContext;
+import com.backend.ai.dto.AiActivitySuggestionsPayload;
 import com.backend.ai.dto.AiItineraryPayload;
 import com.backend.ai.dto.AiTripContext;
 import com.backend.common.exception.AiSchemaValidationException;
@@ -61,6 +63,23 @@ public class GeminiItineraryClient implements AiItineraryClient {
 
     @Override
     public AiItineraryPayload generateItinerary(AiTripContext context) {
+        return invokePrompt(
+                promptTemplateLoader.systemPrompt(),
+                promptTemplateLoader.userPrompt(context),
+                AiItineraryPayload.class
+        );
+    }
+
+    @Override
+    public AiActivitySuggestionsPayload suggestActivities(AiActivitySuggestionContext context) {
+        return invokePrompt(
+                promptTemplateLoader.suggestActivitiesSystemPrompt(),
+                promptTemplateLoader.suggestActivitiesUserPrompt(context),
+                AiActivitySuggestionsPayload.class
+        );
+    }
+
+    private <T> T invokePrompt(String systemPrompt, String userPrompt, Class<T> payloadType) {
         String apiKey = properties.getApiKey();
         if (!StringUtils.hasText(apiKey)) {
             log.warn("Gemini API key is not configured");
@@ -71,14 +90,14 @@ public class GeminiItineraryClient implements AiItineraryClient {
             );
         }
 
-        GeminiResponse response = executeWithRetry(context, apiKey.trim());
+        GeminiResponse response = executeWithRetry(systemPrompt, userPrompt, apiKey.trim());
         String jsonText = extractText(response);
-        return parsePayload(jsonText);
+        return parsePayload(jsonText, payloadType);
     }
 
-    private GeminiResponse executeWithRetry(AiTripContext context, String apiKey) {
+    private GeminiResponse executeWithRetry(String systemPrompt, String userPrompt, String apiKey) {
         int maxAttempts = Math.max(1, 1 + properties.getMaxRetries());
-        Map<String, Object> requestBody = buildRequestBody(context);
+        Map<String, Object> requestBody = buildRequestBody(systemPrompt, userPrompt);
         RuntimeException lastError = null;
 
         for (int attempt = 1; attempt <= maxAttempts; attempt++) {
@@ -126,14 +145,14 @@ public class GeminiItineraryClient implements AiItineraryClient {
         );
     }
 
-    private Map<String, Object> buildRequestBody(AiTripContext context) {
+    private Map<String, Object> buildRequestBody(String systemPrompt, String userPrompt) {
         return Map.of(
                 "system_instruction", Map.of(
-                        "parts", List.of(Map.of("text", promptTemplateLoader.systemPrompt()))
+                        "parts", List.of(Map.of("text", systemPrompt))
                 ),
                 "contents", List.of(Map.of(
                         "role", "user",
-                        "parts", List.of(Map.of("text", promptTemplateLoader.userPrompt(context)))
+                        "parts", List.of(Map.of("text", userPrompt))
                 )),
                 "generationConfig", Map.of(
                         "responseMimeType", "application/json",
@@ -250,13 +269,13 @@ public class GeminiItineraryClient implements AiItineraryClient {
         return trimmed;
     }
 
-    private AiItineraryPayload parsePayload(String jsonText) {
+    private <T> T parsePayload(String jsonText, Class<T> payloadType) {
         try {
-            AiItineraryPayload payload = strictMapper.readValue(jsonText, AiItineraryPayload.class);
+            T payload = strictMapper.readValue(jsonText, payloadType);
             if (payload == null) {
                 throw new AiSchemaValidationException(
                         "AI trả dữ liệu sai cấu trúc",
-                        List.of(new ApiErrorResponse.FieldIssue("response", "ERR-006: Thiếu dữ liệu lịch trình"))
+                        List.of(new ApiErrorResponse.FieldIssue("response", "ERR-006: Thiếu dữ liệu AI"))
                 );
             }
             return payload;

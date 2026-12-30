@@ -788,6 +788,6 @@ class ItineraryGenerationServiceTest {
         AiTripContext context = contextCaptor.getValue();
         assertThat(context.destinationName()).isEqualTo("Đà Nẵng");
         assertThat(context.additionalNotes()).isEqualTo("Ăn chay");
-        assertThat(context.interests()).isEmpty();
+        assertThat(context.interests()).containsExactly("tham quan", "ẩm thực địa phương", "văn hóa");
     }
 }

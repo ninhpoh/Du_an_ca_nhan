@@ -215,6 +215,14 @@ public class ItineraryGenerationService {
                 ? ""
                 : PromptTemplateLoader.sanitizeNotes(request.additionalNotes());
 
+        Optional<UserPreference> userPreference = userPreferenceRepository.findByUser_Id(userId);
+        String resolvedTravelStyle = StringUtils.hasText(trip.getTravelStyle())
+                ? trip.getTravelStyle().trim()
+                : userPreference.map(UserPreference::getTravelStyle)
+                        .filter(StringUtils::hasText)
+                        .map(String::trim)
+                        .orElse(null);
+
         AiTripContext context = new AiTripContext(
                 destinationName,
                 trip.getStartDate(),
@@ -222,8 +230,8 @@ public class ItineraryGenerationService {
                 trip.getBudget(),
                 trip.getCurrency(),
                 trip.getNumberOfPeople(),
-                trip.getTravelStyle(),
-                resolveInterests(userId),
+                resolvedTravelStyle,
+                resolveInterests(userPreference),
                 additionalNotes,
                 hardBudget,
                 DEFAULT_TIMEZONE
@@ -477,8 +485,8 @@ public class ItineraryGenerationService {
                 .orElse(null);
     }
 
-    private List<String> resolveInterests(Long userId) {
-        return userPreferenceRepository.findByUser_Id(userId)
+    private List<String> resolveInterests(Optional<UserPreference> userPreference) {
+        List<String> parsed = userPreference
                 .map(UserPreference::getInterests)
                 .filter(StringUtils::hasText)
                 .map(raw -> Arrays.stream(raw.split(","))
@@ -486,6 +494,7 @@ public class ItineraryGenerationService {
                         .filter(StringUtils::hasText)
                         .toList())
                 .orElse(List.of());
+        return parsed.isEmpty() ? PromptTemplateLoader.DEFAULT_BALANCED_INTERESTS : parsed;
     }
 
     private Map<String, VerifiedPlaceCandidate> preVerifyPlaces(
