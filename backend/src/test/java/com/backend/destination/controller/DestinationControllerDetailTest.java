@@ -126,4 +126,30 @@ class DestinationControllerDetailTest {
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("ERR-004"));
     }
+
+    @Test
+    void shouldReturn200WithPlacesListForDestination() throws Exception {
+        String token = jwtService.generateAccessToken(42L, "traveler@example.com");
+        when(destinationService.getPlacesByDestination(1L)).thenReturn(detailResponse().places());
+
+        mockMvc.perform(get("/api/destinations/1/places")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(10))
+                .andExpect(jsonPath("$[0].isVerified").value(true))
+                .andExpect(jsonPath("$[1].id").value(11))
+                .andExpect(jsonPath("$[1].isVerified").value(false));
+    }
+
+    @Test
+    void shouldReturn404Err002WhenGettingPlacesForMissingDestination() throws Exception {
+        String token = jwtService.generateAccessToken(42L, "traveler@example.com");
+        when(destinationService.getPlacesByDestination(999L))
+                .thenThrow(new ResourceNotFoundException("Không tìm thấy điểm đến"));
+
+        mockMvc.perform(get("/api/destinations/999/places")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("ERR-002"));
+    }
 }

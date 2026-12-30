@@ -20,7 +20,11 @@ import com.backend.itinerary.repository.ActivityRepository;
 import com.backend.itinerary.repository.ItineraryDayRepository;
 import com.backend.itinerary.repository.ItineraryRepository;
 import com.backend.itinerary.repository.ItineraryVersionRepository;
+import com.backend.place.entity.Place;
 import com.backend.place.model.VerifiablePlace;
+import com.backend.place.service.PlacePersistenceService;
+import com.backend.place.service.PlacePersistenceService.AiPlaceCandidate;
+import com.backend.place.service.PlacePersistenceService.VerifiedPlaceCandidate;
 import com.backend.place.service.PlaceVerificationService;
 import com.backend.trip.entity.Trip;
 import com.backend.trip.repository.TripRepository;
@@ -34,10 +38,14 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Supplier;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.StringUtils;
 import tools.jackson.databind.ObjectMapper;
 
@@ -55,12 +63,14 @@ public class ItineraryGenerationService {
     private final AiItineraryClient aiItineraryClient;
     private final AiPayloadValidator aiPayloadValidator;
     private final PlaceVerificationService placeVerificationService;
+    private final PlacePersistenceService placePersistenceService;
     private final ItineraryRepository itineraryRepository;
     private final ItineraryDayRepository itineraryDayRepository;
     private final ActivityRepository activityRepository;
     private final ItineraryVersionRepository itineraryVersionRepository;
     private final DailyScheduleBuilder dailyScheduleBuilder;
     private final ObjectMapper objectMapper;
+    private final TransactionTemplate transactionTemplate;
 
     public ItineraryGenerationService(
             TripRepository tripRepository,
@@ -82,16 +92,17 @@ public class ItineraryGenerationService {
                 aiItineraryClient,
                 aiPayloadValidator,
                 placeVerificationService,
+                new PlacePersistenceService(null, placeVerificationService, null),
                 itineraryRepository,
                 itineraryDayRepository,
                 activityRepository,
                 itineraryVersionRepository,
                 new DailyScheduleBuilder(new DailyScheduleValidator()),
-                objectMapper
+                objectMapper,
+                null
         );
     }
 
-    @org.springframework.beans.factory.annotation.Autowired
     public ItineraryGenerationService(
             TripRepository tripRepository,
             DestinationRepository destinationRepository,
@@ -106,18 +117,90 @@ public class ItineraryGenerationService {
             DailyScheduleBuilder dailyScheduleBuilder,
             ObjectMapper objectMapper
     ) {
+        this(
+                tripRepository,
+                destinationRepository,
+                userPreferenceRepository,
+                aiItineraryClient,
+                aiPayloadValidator,
+                placeVerificationService,
+                new PlacePersistenceService(null, placeVerificationService, null),
+                itineraryRepository,
+                itineraryDayRepository,
+                activityRepository,
+                itineraryVersionRepository,
+                dailyScheduleBuilder,
+                objectMapper,
+                null
+        );
+    }
+
+    public ItineraryGenerationService(
+            TripRepository tripRepository,
+            DestinationRepository destinationRepository,
+            UserPreferenceRepository userPreferenceRepository,
+            AiItineraryClient aiItineraryClient,
+            AiPayloadValidator aiPayloadValidator,
+            PlaceVerificationService placeVerificationService,
+            PlacePersistenceService placePersistenceService,
+            ItineraryRepository itineraryRepository,
+            ItineraryDayRepository itineraryDayRepository,
+            ActivityRepository activityRepository,
+            ItineraryVersionRepository itineraryVersionRepository,
+            DailyScheduleBuilder dailyScheduleBuilder,
+            ObjectMapper objectMapper
+    ) {
+        this(
+                tripRepository,
+                destinationRepository,
+                userPreferenceRepository,
+                aiItineraryClient,
+                aiPayloadValidator,
+                placeVerificationService,
+                placePersistenceService,
+                itineraryRepository,
+                itineraryDayRepository,
+                activityRepository,
+                itineraryVersionRepository,
+                dailyScheduleBuilder,
+                objectMapper,
+                null
+        );
+    }
+
+    @Autowired
+    public ItineraryGenerationService(
+            TripRepository tripRepository,
+            DestinationRepository destinationRepository,
+            UserPreferenceRepository userPreferenceRepository,
+            AiItineraryClient aiItineraryClient,
+            AiPayloadValidator aiPayloadValidator,
+            PlaceVerificationService placeVerificationService,
+            PlacePersistenceService placePersistenceService,
+            ItineraryRepository itineraryRepository,
+            ItineraryDayRepository itineraryDayRepository,
+            ActivityRepository activityRepository,
+            ItineraryVersionRepository itineraryVersionRepository,
+            DailyScheduleBuilder dailyScheduleBuilder,
+            ObjectMapper objectMapper,
+            PlatformTransactionManager transactionManager
+    ) {
         this.tripRepository = tripRepository;
         this.destinationRepository = destinationRepository;
         this.userPreferenceRepository = userPreferenceRepository;
         this.aiItineraryClient = aiItineraryClient;
         this.aiPayloadValidator = aiPayloadValidator;
         this.placeVerificationService = placeVerificationService;
+        this.placePersistenceService = placePersistenceService;
         this.itineraryRepository = itineraryRepository;
         this.itineraryDayRepository = itineraryDayRepository;
         this.activityRepository = activityRepository;
         this.itineraryVersionRepository = itineraryVersionRepository;
         this.dailyScheduleBuilder = dailyScheduleBuilder;
         this.objectMapper = objectMapper;
+        this.transactionTemplate = transactionManager == null
+                ? null
+                : new TransactionTemplate(transactionManager);
     }
 
     public ItineraryPreviewDto generatePreview(
@@ -194,14 +277,39 @@ public class ItineraryGenerationService {
         );
     }
 
-    @Transactional
     public ItineraryResponseDto confirmGeneratedItinerary(
             Long tripId,
             Long userId,
             ConfirmItineraryRequest request
     ) {
-        Trip trip = loadOwnedTripForUpdate(tripId, userId);
+        // Pre-validate and verify places outside any DB transaction or row lock
+        // so external Stadia HTTP calls/retries never hold locks (ERR-007).
+        Trip previewTrip = loadOwnedTrip(tripId, userId);
         AiItineraryPayload payload = request == null ? null : request.itinerary();
+        aiPayloadValidator.validate(payload, previewTrip);
+
+        String destinationName = resolveDestinationName(previewTrip.getDestinationId());
+        Map<String, VerifiedPlaceCandidate> preVerifiedByKey = preVerifyPlaces(
+                previewTrip.getDestinationId(),
+                destinationName,
+                payload
+        );
+
+        return executeInTransaction(() -> persistConfirmedItinerary(
+                tripId,
+                userId,
+                payload,
+                preVerifiedByKey
+        ));
+    }
+
+    private ItineraryResponseDto persistConfirmedItinerary(
+            Long tripId,
+            Long userId,
+            AiItineraryPayload payload,
+            Map<String, VerifiedPlaceCandidate> preVerifiedByKey
+    ) {
+        Trip trip = loadOwnedTripForUpdate(tripId, userId);
         aiPayloadValidator.validate(payload, trip);
 
         BigDecimal totalEstimatedCost = BigDecimal.ZERO;
@@ -256,14 +364,24 @@ public class ItineraryGenerationService {
             for (AiItineraryPayload.AiActivity activity : dailyScheduleBuilder.sortActivities(day.activities())) {
                 LocalDateTime startTime = day.date().atTime(activity.startTime());
                 LocalDateTime endTime = day.date().atTime(activity.endTime());
+                BigDecimal normalizedCost = normalizeCost(activity.estimatedCost());
+
+                Place resolvedPlace = persistPlaceForActivity(
+                        trip.getDestinationId(),
+                        activity,
+                        preVerifiedByKey
+                );
+                Long placeId = resolvedPlace == null ? null : resolvedPlace.getId();
+                boolean isVerified = resolvedPlace != null && Boolean.TRUE.equals(resolvedPlace.getIsVerified());
 
                 Activity entity = new Activity();
                 entity.setItineraryDayId(savedDay.getId());
+                entity.setPlaceId(placeId);
                 entity.setTitle(activity.title().trim());
                 entity.setDescription(activity.description());
                 entity.setStartTime(startTime);
                 entity.setEndTime(endTime);
-                entity.setEstimatedCost(normalizeCost(activity.estimatedCost()));
+                entity.setEstimatedCost(normalizedCost);
                 entity.setNotes(buildActivityNotes(activity));
                 entity.setStatus(ACTIVITY_STATUS_PLANNED);
                 Activity savedActivity = activityRepository.save(entity);
@@ -276,11 +394,15 @@ public class ItineraryGenerationService {
                         activity.endTime(),
                         savedActivity.getEstimatedCost(),
                         savedActivity.getNotes(),
-                        savedActivity.getStatus()
+                        savedActivity.getStatus(),
+                        placeId,
+                        isVerified
                 ));
 
                 Map<String, Object> snapshotActivity = new LinkedHashMap<>();
                 snapshotActivity.put("id", savedActivity.getId());
+                snapshotActivity.put("placeId", placeId);
+                snapshotActivity.put("isVerified", isVerified);
                 snapshotActivity.put("title", savedActivity.getTitle());
                 snapshotActivity.put("description", savedActivity.getDescription());
                 snapshotActivity.put("startTime", savedActivity.getStartTime().toString());
@@ -364,6 +486,86 @@ public class ItineraryGenerationService {
                         .filter(StringUtils::hasText)
                         .toList())
                 .orElse(List.of());
+    }
+
+    private Map<String, VerifiedPlaceCandidate> preVerifyPlaces(
+            Long destinationId,
+            String destinationName,
+            AiItineraryPayload payload
+    ) {
+        Map<String, VerifiedPlaceCandidate> result = new LinkedHashMap<>();
+        if (placePersistenceService == null || payload == null || payload.days() == null) {
+            return result;
+        }
+        for (AiItineraryPayload.AiDay day : payload.days()) {
+            for (AiItineraryPayload.AiActivity activity : day.activities()) {
+                String placeName = extractPlaceName(activity);
+                String key = normalizePlaceKey(placeName);
+                if (!StringUtils.hasText(key) || result.containsKey(key)) {
+                    continue;
+                }
+                Optional<Place> alreadyVerified =
+                        placePersistenceService.findExistingVerifiedPlace(destinationId, placeName);
+                if (alreadyVerified.isPresent()) {
+                    continue;
+                }
+                VerifiedPlaceCandidate verified = placePersistenceService.verifyCandidate(
+                        destinationName,
+                        new AiPlaceCandidate(
+                                placeName,
+                                null,
+                                activity.location(),
+                                activity.latitude(),
+                                activity.longitude(),
+                                normalizeCost(activity.estimatedCost())
+                        )
+                );
+                result.put(key, verified);
+            }
+        }
+        return result;
+    }
+
+    private Place persistPlaceForActivity(
+            Long destinationId,
+            AiItineraryPayload.AiActivity activity,
+            Map<String, VerifiedPlaceCandidate> preVerifiedByKey
+    ) {
+        if (placePersistenceService == null) {
+            return null;
+        }
+        String placeName = extractPlaceName(activity);
+        Optional<Place> alreadyVerified =
+                placePersistenceService.findExistingVerifiedPlace(destinationId, placeName);
+        if (alreadyVerified.isPresent()) {
+            return alreadyVerified.get();
+        }
+        VerifiedPlaceCandidate candidate = preVerifiedByKey.get(normalizePlaceKey(placeName));
+        if (candidate == null) {
+            return null;
+        }
+        return placePersistenceService.persistVerifiedCandidate(destinationId, candidate);
+    }
+
+    private String extractPlaceName(AiItineraryPayload.AiActivity activity) {
+        if (StringUtils.hasText(activity.location())) {
+            return activity.location().trim();
+        }
+        return activity.title() == null ? "" : activity.title().trim();
+    }
+
+    private String normalizePlaceKey(String placeName) {
+        if (!StringUtils.hasText(placeName)) {
+            return "";
+        }
+        return placeName.trim().replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
+    }
+
+    private <T> T executeInTransaction(Supplier<T> action) {
+        if (transactionTemplate == null) {
+            return action.get();
+        }
+        return transactionTemplate.execute(status -> action.get());
     }
 
     private boolean verifyPlace(AiItineraryPayload.AiActivity activity, String destinationName) {

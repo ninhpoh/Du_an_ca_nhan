@@ -152,4 +152,30 @@ class DestinationServiceDetailTest {
                 .isInstanceOf(ResourceNotFoundException.class)
                 .hasMessage("Không tìm thấy điểm đến");
     }
+
+    @Test
+    void shouldReturnPlacesOrderedVerifiedFirstWhenDestinationExists() {
+        when(destinationRepository.existsById(1L)).thenReturn(true);
+        when(placeRepository.findByDestinationIdOrderByIsVerifiedDescNameAsc(1L))
+                .thenReturn(List.of(
+                        place(10L, "Bãi biển Mỹ Khê", "BEACH", true,
+                                new BigDecimal("16.0615000"), new BigDecimal("108.2478000")),
+                        place(11L, "Chợ đêm", "SHOPPING", false, null, null)
+                ));
+
+        var places = destinationService.getPlacesByDestination(1L);
+
+        assertThat(places).hasSize(2);
+        assertThat(places.get(0).isVerified()).isTrue();
+        assertThat(places.get(1).isVerified()).isFalse();
+    }
+
+    @Test
+    void shouldThrowResourceNotFoundWhenGettingPlacesForUnknownDestination() {
+        when(destinationRepository.existsById(999L)).thenReturn(false);
+
+        assertThatThrownBy(() -> destinationService.getPlacesByDestination(999L))
+                .isInstanceOf(ResourceNotFoundException.class)
+                .hasMessage("Không tìm thấy điểm đến");
+    }
 }

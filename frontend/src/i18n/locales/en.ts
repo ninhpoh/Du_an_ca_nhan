@@ -433,6 +433,7 @@ export const en: TranslationSchema = {
     markerOrderAria: "Map stop {{order}}",
     markerNoCoordsAria: "Activity has no coordinates",
     missingCoordsBadge: "Missing coordinates",
+    unverifiedPlaceBadge: "Not verified",
     moveUpAria: "Move “{{title}}” up",
     moveDownAria: "Move “{{title}}” down",
   },

@@ -173,7 +173,7 @@ Plan FR-018 đã được duyệt. Dùng skill subagent-driven-development tri�
 Xong dùng verification-before-completion chạy .\gradlew.bat test (backend/) và npm run lint; npm run typecheck; npm run build (frontend/), báo cáo git diff --stat.
 ```
 
-### 4.2. `FR-019` — Daily Schedule
+### 4.2. `FR-019` — Daily Schedule ****
 ```text
 Đọc AGENTS.md, Spec docs/superpowers/specs/2026-12-28-fr-019-daily-schedule-design.md và Plan docs/superpowers/plans/2026-12-28-fr-019-daily-schedule.md.
 Plan FR-019 đã được duyệt. Dùng skill executing-plans triển khai từng Task theo đúng TDD:
@@ -181,7 +181,7 @@ Plan FR-019 đã được duyệt. Dùng skill executing-plans triển khai từ
 Xong dùng verification-before-completion chạy .\gradlew.bat test (backend/) và npm run lint; npm run typecheck; npm run build (frontend/), báo cáo git diff --stat.
 ```
 
-### 4.3. `FR-020` — Place Recommendation & Verification
+### 4.3. `FR-020` — Place Recommendation & Verification ****
 ```text
 Đọc AGENTS.md (mục 5, 6), Spec docs/superpowers/specs/2026-12-28-fr-020-place-recommendation-design.md và Plan docs/superpowers/plans/2026-12-28-fr-020-place-recommendation.md.
 Plan FR-020 đã được duyệt. Dùng skill executing-plans triển khai từng Task theo đúng TDD:
@@ -190,7 +190,7 @@ Plan FR-020 đã được duyệt. Dùng skill executing-plans triển khai từ
 Xong dùng verification-before-completion chạy .\gradlew.bat test (backend/) và npm run lint; npm run typecheck; npm run build (frontend/), báo cáo git diff --stat.
 ```
 
-### 4.4. `FR-021` — Activity Recommendation
+### 4.4. `FR-021` — Activity Recommendation 
 ```text
 Đọc AGENTS.md, Spec docs/superpowers/specs/2026-12-28-fr-021-activity-recommendation-design.md và Plan docs/superpowers/plans/2026-12-28-fr-021-activity-recommendation.md.
 Plan FR-021 đã được duyệt. Dùng skill executing-plans triển khai từng Task theo đúng TDD:

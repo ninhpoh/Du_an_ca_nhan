@@ -59,6 +59,8 @@ export interface ConfirmedItineraryActivity {
   estimatedCost: number | null
   notes: string | null
   status: string
+  placeId?: number | null
+  isVerified?: boolean
 }
 
 export interface ConfirmedItineraryDay {

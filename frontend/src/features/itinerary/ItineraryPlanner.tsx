@@ -41,6 +41,7 @@ interface ActivityItem {
   lng: number | null
   estimatedCostVnd: number
   note?: string
+  isVerified?: boolean
 }
 
 interface ItineraryDay {
@@ -509,6 +510,7 @@ export default function ItineraryPlanner({ tripId }: { tripId?: number } = {}) {
                 lng: hasValidCoords ? rawLng : null,
                 estimatedCostVnd: Number(activity.estimatedCost ?? 0),
                 note: activity.description ?? undefined,
+                isVerified: activity.isVerified ?? previewActivity?.verified,
               }
             }),
           }
@@ -958,6 +960,12 @@ export default function ItineraryPlanner({ tripId }: { tripId?: number } = {}) {
                                 {!hasCoord ? (
                                   <Badge variant="outline" className="text-[11px]">
                                     {t("itineraryPlanner.missingCoordsBadge")}
+                                  </Badge>
+                                ) : null}
+                                {activity.isVerified === false ? (
+                                  <Badge variant="outline" className="gap-1 text-[11px]">
+                                    <BadgeX aria-hidden="true" className="size-3.5" />
+                                    {t("itineraryPlanner.unverifiedPlaceBadge")}
                                   </Badge>
                                 ) : null}
                               </div>

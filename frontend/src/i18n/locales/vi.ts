@@ -431,6 +431,7 @@ export const vi = {
     markerOrderAria: "Điểm dừng số {{order}}",
     markerNoCoordsAria: "Hoạt động chưa có tọa độ",
     missingCoordsBadge: "Thiếu tọa độ",
+    unverifiedPlaceBadge: "Chưa xác minh",
     moveUpAria: "Đưa “{{title}}” lên",
     moveDownAria: "Đưa “{{title}}” xuống",
   },

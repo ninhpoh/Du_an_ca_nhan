@@ -2,9 +2,11 @@ package com.backend.destination.controller;
 
 import com.backend.destination.dto.DestinationDetailDto;
 import com.backend.destination.dto.DestinationSearchResponse;
+import com.backend.destination.dto.PlaceSummaryDto;
 import com.backend.destination.service.DestinationService;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import java.util.List;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -41,5 +43,12 @@ public class DestinationController {
     @GetMapping("/{id}")
     public DestinationDetailDto getDestinationDetail(@PathVariable("id") Long id) {
         return destinationService.getDetail(id);
+    }
+
+    @GetMapping("/{destinationId}/places")
+    public List<PlaceSummaryDto> getDestinationPlaces(
+            @PathVariable("destinationId") Long destinationId
+    ) {
+        return destinationService.getPlacesByDestination(destinationId);
     }
 }

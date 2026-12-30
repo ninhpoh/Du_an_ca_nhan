@@ -138,4 +138,28 @@ class PlaceRepositoryTest {
             assertThat(place.getIsVerified()).isTrue();
         });
     }
+
+    @Test
+    void shouldFindPlaceByDestinationIdAndNameIgnoreCase() {
+        Destination destination = new Destination();
+        destination.setName("Lookup Test Destination");
+        destination.setCountry("Việt Nam");
+        destination = destinationRepository.saveAndFlush(destination);
+
+        Place saved = savePlace(
+                destination.getId(),
+                "Cầu Rồng",
+                true,
+                new BigDecimal("16.0612000"),
+                new BigDecimal("108.2270000")
+        );
+
+        var found = placeRepository.findFirstByDestinationIdAndNameIgnoreCase(
+                destination.getId(),
+                "cầu rồng"
+        );
+
+        assertThat(found).isPresent();
+        assertThat(found.get().getId()).isEqualTo(saved.getId());
+    }
 }

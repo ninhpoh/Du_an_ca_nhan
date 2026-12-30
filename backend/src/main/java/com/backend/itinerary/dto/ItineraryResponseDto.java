@@ -31,7 +31,21 @@ public record ItineraryResponseDto(
             LocalTime endTime,
             BigDecimal estimatedCost,
             String notes,
-            String status
+            String status,
+            Long placeId,
+            boolean isVerified
     ) {
+        public ActivityResponse(
+                Long id,
+                String title,
+                String description,
+                LocalTime startTime,
+                LocalTime endTime,
+                BigDecimal estimatedCost,
+                String notes,
+                String status
+        ) {
+            this(id, title, description, startTime, endTime, estimatedCost, notes, status, null, false);
+        }
     }
 }

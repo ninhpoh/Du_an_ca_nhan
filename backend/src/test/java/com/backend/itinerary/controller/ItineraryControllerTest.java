@@ -134,7 +134,9 @@ class ItineraryControllerTest {
                                 LocalTime.of(9, 0),
                                 new BigDecimal("120000.00"),
                                 "Địa điểm: Quán Mì Quảng Bà Mua",
-                                "PLANNED"
+                                "PLANNED",
+                                88L,
+                                true
                         ))
                 ))
         );
@@ -205,7 +207,9 @@ class ItineraryControllerTest {
                 .andExpect(jsonPath("$.versionNumber").value(1))
                 .andExpect(jsonPath("$.status").value("ACTIVE"))
                 .andExpect(jsonPath("$.totalEstimatedCost").value(800000.00))
-                .andExpect(jsonPath("$.days[0].activities[0].title").value("Ăn sáng mì Quảng"));
+                .andExpect(jsonPath("$.days[0].activities[0].title").value("Ăn sáng mì Quảng"))
+                .andExpect(jsonPath("$.days[0].activities[0].placeId").value(88))
+                .andExpect(jsonPath("$.days[0].activities[0].isVerified").value(true));
     }
 
     @Test

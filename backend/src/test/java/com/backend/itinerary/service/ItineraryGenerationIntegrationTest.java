@@ -8,6 +8,8 @@ import static org.mockito.Mockito.when;
 
 import com.backend.ai.client.AiItineraryClient;
 import com.backend.ai.dto.AiItineraryPayload;
+import com.backend.destination.entity.Destination;
+import com.backend.destination.repository.DestinationRepository;
 import com.backend.itinerary.dto.ConfirmItineraryRequest;
 import com.backend.itinerary.dto.GenerateItineraryRequest;
 import com.backend.itinerary.dto.ItineraryPreviewDto;
@@ -20,6 +22,10 @@ import com.backend.itinerary.repository.ActivityRepository;
 import com.backend.itinerary.repository.ItineraryDayRepository;
 import com.backend.itinerary.repository.ItineraryRepository;
 import com.backend.itinerary.repository.ItineraryVersionRepository;
+import com.backend.place.client.StadiaGeocodingClient;
+import com.backend.place.dto.PlaceSearchResultDto;
+import com.backend.place.entity.Place;
+import com.backend.place.repository.PlaceRepository;
 import com.backend.place.service.PlaceVerificationService;
 import com.backend.trip.entity.Trip;
 import com.backend.trip.repository.TripRepository;
@@ -77,6 +83,12 @@ class ItineraryGenerationIntegrationTest {
     private ActivityRepository activityRepository;
 
     @Autowired
+    private DestinationRepository destinationRepository;
+
+    @Autowired
+    private PlaceRepository placeRepository;
+
+    @Autowired
     private JdbcTemplate jdbcTemplate;
 
     @Autowired
@@ -88,21 +100,29 @@ class ItineraryGenerationIntegrationTest {
     @MockitoBean
     private PlaceVerificationService placeVerificationService;
 
+    @MockitoBean
+    private StadiaGeocodingClient stadiaGeocodingClient;
+
     @MockitoSpyBean
     private ItineraryVersionRepository itineraryVersionRepository;
 
     private final List<Long> createdTripIds = new ArrayList<>();
     private final List<Long> createdUserIds = new ArrayList<>();
+    private final List<Long> createdDestinationIds = new ArrayList<>();
 
     @AfterEach
     void tearDown() {
         for (Long tripId : createdTripIds) {
             jdbcTemplate.update("DELETE FROM trip WHERE id = ?", tripId);
         }
+        for (Long destinationId : createdDestinationIds) {
+            jdbcTemplate.update("DELETE FROM destination WHERE id = ?", destinationId);
+        }
         for (Long userId : createdUserIds) {
             jdbcTemplate.update("DELETE FROM app_user WHERE id = ?", userId);
         }
         createdTripIds.clear();
+        createdDestinationIds.clear();
         createdUserIds.clear();
     }
 
@@ -468,6 +488,102 @@ class ItineraryGenerationIntegrationTest {
             executor.shutdownNow();
             executor.awaitTermination(5, TimeUnit.SECONDS);
         }
+    }
+
+    @Test
+    void shouldPersistAndDeduplicatePlacesWithVerifiedFlagsWhenConfirmingWithDestination() {
+        AppUser user = createUser();
+        Destination destination = new Destination();
+        destination.setName("Đà Nẵng FR020 IT");
+        destination.setCountry("Việt Nam");
+        destination = destinationRepository.saveAndFlush(destination);
+        createdDestinationIds.add(destination.getId());
+
+        Trip trip = createTrip(user.getId(), LocalDate.of(2026, 12, 20), LocalDate.of(2026, 12, 20));
+        trip.setDestinationId(destination.getId());
+        trip = tripRepository.saveAndFlush(trip);
+
+        when(placeVerificationService.verifyPlace(any(), any()))
+                .thenAnswer(invocation -> {
+                    var vp = invocation.getArgument(0, com.backend.place.model.VerifiablePlace.class);
+                    boolean match = "Cầu Rồng".equalsIgnoreCase(vp.getName());
+                    vp.setVerified(match);
+                    return match;
+                });
+        when(stadiaGeocodingClient.search("Cầu Rồng, Đà Nẵng FR020 IT")).thenReturn(List.of(
+                new PlaceSearchResultDto("Cầu Rồng", "Cầu Rồng, Hải Châu, Đà Nẵng", 16.0612, 108.2275)
+        ));
+
+        AiItineraryPayload payload = new AiItineraryPayload(List.of(
+                new AiItineraryPayload.AiDay(
+                        1,
+                        LocalDate.of(2026, 12, 20),
+                        "Ngày 1",
+                        List.of(
+                                activity("Ngắm Cầu Rồng", "Cầu Rồng", "08:00", "09:00", "0"),
+                                activity("Ăn trưa quán lạ", "Quán Ảo", "12:00", "13:00", "200000"),
+                                activity("Ngắm lại Cầu Rồng", "cầu rồng", "19:00", "20:00", "0")
+                        )
+                )
+        ));
+
+        ItineraryResponseDto response = itineraryGenerationService.confirmGeneratedItinerary(
+                trip.getId(),
+                user.getId(),
+                new ConfirmItineraryRequest(payload)
+        );
+
+        List<ItineraryResponseDto.ActivityResponse> activities = response.days().getFirst().activities();
+        assertThat(activities).hasSize(3);
+        assertThat(activities.get(0).placeId()).isNotNull();
+        assertThat(activities.get(0).isVerified()).isTrue();
+        assertThat(activities.get(1).placeId()).isNotNull();
+        assertThat(activities.get(1).isVerified()).isFalse();
+        assertThat(activities.get(2).placeId()).isEqualTo(activities.get(0).placeId());
+        assertThat(activities.get(2).isVerified()).isTrue();
+
+        List<Place> persistedPlaces = placeRepository
+                .findByDestinationIdOrderByIsVerifiedDescNameAsc(destination.getId());
+        assertThat(persistedPlaces).hasSize(2);
+        assertThat(persistedPlaces).extracting(Place::getName).containsExactly("Cầu Rồng", "Quán Ảo");
+        assertThat(persistedPlaces).extracting(Place::getIsVerified).containsExactly(true, false);
+    }
+
+    @Test
+    void shouldNotHoldActiveTransactionDuringPlaceVerificationInConfirm() {
+        AppUser user = createUser();
+        Destination destination = new Destination();
+        destination.setName("Đà Nẵng NoTx IT");
+        destination.setCountry("Việt Nam");
+        destination = destinationRepository.saveAndFlush(destination);
+        createdDestinationIds.add(destination.getId());
+
+        Trip trip = createTrip(user.getId(), LocalDate.of(2026, 12, 20), LocalDate.of(2026, 12, 20));
+        trip.setDestinationId(destination.getId());
+        trip = tripRepository.saveAndFlush(trip);
+
+        AtomicBoolean txActiveDuringVerify = new AtomicBoolean(true);
+        when(placeVerificationService.verifyPlace(any(), any())).thenAnswer(invocation -> {
+            txActiveDuringVerify.set(TransactionSynchronizationManager.isActualTransactionActive());
+            return false;
+        });
+
+        AiItineraryPayload payload = new AiItineraryPayload(List.of(
+                new AiItineraryPayload.AiDay(
+                        1,
+                        LocalDate.of(2026, 12, 20),
+                        "Ngày 1",
+                        List.of(activity("Ngắm Cầu Rồng", "Cầu Rồng", "08:00", "09:00", "0"))
+                )
+        ));
+
+        itineraryGenerationService.confirmGeneratedItinerary(
+                trip.getId(),
+                user.getId(),
+                new ConfirmItineraryRequest(payload)
+        );
+
+        assertThat(txActiveDuringVerify.get()).isFalse();
     }
 
     private record VersionRow(int versionNumber, String snapshot, String changeSummary, long createdBy) {

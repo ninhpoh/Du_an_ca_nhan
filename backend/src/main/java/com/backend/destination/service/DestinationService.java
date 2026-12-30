@@ -72,6 +72,18 @@ public class DestinationService {
         );
     }
 
+    @Transactional(readOnly = true)
+    public List<PlaceSummaryDto> getPlacesByDestination(Long destinationId) {
+        if (!destinationRepository.existsById(destinationId)) {
+            throw new ResourceNotFoundException("Không tìm thấy điểm đến");
+        }
+        return placeRepository
+                .findByDestinationIdOrderByIsVerifiedDescNameAsc(destinationId)
+                .stream()
+                .map(this::fromPlace)
+                .toList();
+    }
+
     private PlaceSummaryDto fromPlace(Place place) {
         return new PlaceSummaryDto(
                 place.getId(),

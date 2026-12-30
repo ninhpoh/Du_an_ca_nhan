@@ -32,6 +32,8 @@ import com.backend.itinerary.repository.ActivityRepository;
 import com.backend.itinerary.repository.ItineraryDayRepository;
 import com.backend.itinerary.repository.ItineraryRepository;
 import com.backend.itinerary.repository.ItineraryVersionRepository;
+import com.backend.place.entity.Place;
+import com.backend.place.service.PlacePersistenceService;
 import com.backend.place.service.PlaceVerificationService;
 import com.backend.trip.entity.Trip;
 import com.backend.trip.repository.TripRepository;
@@ -68,6 +70,8 @@ class ItineraryGenerationServiceTest {
     @Mock
     private PlaceVerificationService placeVerificationService;
     @Mock
+    private PlacePersistenceService placePersistenceService;
+    @Mock
     private ItineraryRepository itineraryRepository;
     @Mock
     private ItineraryDayRepository itineraryDayRepository;
@@ -87,10 +91,12 @@ class ItineraryGenerationServiceTest {
                 aiItineraryClient,
                 new AiPayloadValidator(),
                 placeVerificationService,
+                placePersistenceService,
                 itineraryRepository,
                 itineraryDayRepository,
                 activityRepository,
                 itineraryVersionRepository,
+                new DailyScheduleBuilder(new DailyScheduleValidator()),
                 JsonMapper.builder().findAndAddModules().build()
         );
     }
@@ -318,8 +324,32 @@ class ItineraryGenerationServiceTest {
 
     @Test
     void shouldConfirmAndPersistItineraryDaysActivitiesAndVersionInOneTransaction() {
+        when(tripRepository.findById(100L)).thenReturn(Optional.of(sampleTrip()));
         when(tripRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(sampleTrip()));
+        lenient().when(destinationRepository.findById(5L)).thenReturn(Optional.of(sampleDestination()));
         when(itineraryRepository.findByTripId(100L)).thenReturn(Optional.empty());
+        when(placePersistenceService.findExistingVerifiedPlace(eq(5L), any())).thenReturn(Optional.empty());
+        when(placePersistenceService.verifyCandidate(eq("Đà Nẵng"), any()))
+                .thenAnswer(invocation -> {
+                    PlacePersistenceService.AiPlaceCandidate cand = invocation.getArgument(1);
+                    boolean verified = "Quán Mì Quảng Bà Mua".equals(cand.name());
+                    return new PlacePersistenceService.VerifiedPlaceCandidate(
+                            cand.name(), cand.category(), cand.address(),
+                            cand.latitude(), cand.longitude(), cand.estimatedCost(),
+                            verified, verified
+                    );
+                });
+        AtomicLong placeIdSeq = new AtomicLong(901L);
+        when(placePersistenceService.persistVerifiedCandidate(eq(5L), any()))
+                .thenAnswer(invocation -> {
+                    PlacePersistenceService.VerifiedPlaceCandidate cand = invocation.getArgument(1);
+                    Place p = new Place();
+                    p.setId(placeIdSeq.getAndIncrement());
+                    p.setDestinationId(5L);
+                    p.setName(cand.normalizedName());
+                    p.setIsVerified(cand.verified());
+                    return p;
+                });
         when(itineraryRepository.save(any(Itinerary.class))).thenAnswer(invocation -> {
             Itinerary itinerary = invocation.getArgument(0);
             itinerary.setId(500L);
@@ -346,7 +376,8 @@ class ItineraryGenerationServiceTest {
                 new ConfirmItineraryRequest(validPayload())
         );
 
-        verify(placeVerificationService, never()).verifyPlace(any(), any());
+        verify(placePersistenceService, times(3)).verifyCandidate(eq("Đà Nẵng"), any());
+        verify(placePersistenceService, times(3)).persistVerifiedCandidate(eq(5L), any());
         verify(tripRepository, times(1)).findByIdForUpdate(100L);
         verify(itineraryRepository, times(1)).findByTripId(100L);
 
@@ -368,6 +399,7 @@ class ItineraryGenerationServiceTest {
         verify(activityRepository, times(3)).save(activityCaptor.capture());
         Activity firstActivity = activityCaptor.getAllValues().getFirst();
         assertThat(firstActivity.getItineraryDayId()).isEqualTo(501L);
+        assertThat(firstActivity.getPlaceId()).isEqualTo(901L);
         assertThat(firstActivity.getTitle()).isEqualTo("Ăn sáng mì Quảng");
         assertThat(firstActivity.getStartTime()).isEqualTo(LocalDateTime.of(2026, 12, 20, 8, 0));
         assertThat(firstActivity.getEndTime()).isEqualTo(LocalDateTime.of(2026, 12, 20, 9, 0));
@@ -390,10 +422,15 @@ class ItineraryGenerationServiceTest {
         assertThat(response.totalEstimatedCost()).isEqualByComparingTo(new BigDecimal("800000"));
         assertThat(response.days()).hasSize(2);
         assertThat(response.days().getFirst().activities()).hasSize(2);
+        assertThat(response.days().getFirst().activities().get(0).placeId()).isEqualTo(901L);
+        assertThat(response.days().getFirst().activities().get(0).isVerified()).isTrue();
+        assertThat(response.days().getFirst().activities().get(1).placeId()).isEqualTo(902L);
+        assertThat(response.days().getFirst().activities().get(1).isVerified()).isFalse();
     }
 
     @Test
     void shouldIncrementVersionAndReplaceDaysWhenConfirmingExistingItinerary() {
+        when(tripRepository.findById(100L)).thenReturn(Optional.of(sampleTrip()));
         when(tripRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(sampleTrip()));
         Itinerary existing = new Itinerary();
         existing.setId(500L);
@@ -432,7 +469,7 @@ class ItineraryGenerationServiceTest {
     void shouldRejectConfirmWhenCallerIsNotOwnerAndSaveNothing() {
         Trip foreignTrip = sampleTrip();
         foreignTrip.setUserId(99L);
-        when(tripRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(foreignTrip));
+        when(tripRepository.findById(100L)).thenReturn(Optional.of(foreignTrip));
 
         assertThatThrownBy(() -> service.confirmGeneratedItinerary(
                 100L,
@@ -448,7 +485,7 @@ class ItineraryGenerationServiceTest {
 
     @Test
     void shouldRejectConfirmWithInvalidPayloadAndSaveNothing() {
-        when(tripRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(sampleTrip()));
+        when(tripRepository.findById(100L)).thenReturn(Optional.of(sampleTrip()));
         AiItineraryPayload invalid = new AiItineraryPayload(List.of(
                 new AiItineraryPayload.AiDay(1, LocalDate.of(2026, 12, 20), "Ngày 1", List.of(
                         activity("Hoạt động lỗi", "Đà Nẵng", null, null, "10:00", "09:00", "100000")
@@ -594,6 +631,7 @@ class ItineraryGenerationServiceTest {
         assertThat(preview.days().getFirst().dayNumber()).isEqualTo(1);
         assertThat(preview.days().getFirst().date()).isEqualTo(LocalDate.of(2026, 12, 20));
 
+        when(tripRepository.findById(100L)).thenReturn(Optional.of(singleDayTrip));
         when(tripRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(singleDayTrip));
         when(itineraryRepository.findByTripId(100L)).thenReturn(Optional.empty());
         when(itineraryRepository.save(any(Itinerary.class))).thenAnswer(invocation -> {
