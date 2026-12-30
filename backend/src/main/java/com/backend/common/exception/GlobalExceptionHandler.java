@@ -102,6 +102,14 @@ public class GlobalExceptionHandler {
         return buildResponse(HttpStatus.CONFLICT, "ERR-001", ex.getMessage(), details);
     }
 
+    @ExceptionHandler(ScheduleConflictException.class)
+    public ResponseEntity<ApiErrorResponse> handleScheduleConflict(ScheduleConflictException ex) {
+        List<ApiErrorResponse.FieldIssue> details = List.of(
+                new ApiErrorResponse.FieldIssue(ex.getField(), ex.getMessage())
+        );
+        return buildResponse(HttpStatus.CONFLICT, "ERR-009", ex.getMessage(), details);
+    }
+
     @ExceptionHandler(BusinessValidationException.class)
     public ResponseEntity<ApiErrorResponse> handleBusinessValidation(BusinessValidationException ex) {
         List<ApiErrorResponse.FieldIssue> details = List.of(

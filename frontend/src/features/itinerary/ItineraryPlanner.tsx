@@ -28,7 +28,7 @@ import { cn } from "@/lib/utils"
 import { ApiError } from "@/services/api-client"
 import { itineraryApi, type ItineraryPayload, type ItineraryPreview } from "@/services/itinerary-api"
 
-type DayPeriod = "Sáng" | "Trưa" | "Chiều" | "Tối"
+type DayPeriod = "morning" | "noon" | "afternoon" | "evening"
 
 interface ActivityItem {
   id: string
@@ -46,7 +46,7 @@ interface ActivityItem {
 interface ItineraryDay {
   id: string
   dayNumber: number
-  dateLabel: string
+  date: string
   summary: string
   activities: ActivityItem[]
 }
@@ -55,12 +55,12 @@ const INITIAL_DAYS: ItineraryDay[] = [
   {
     id: "day-1",
     dayNumber: 1,
-    dateLabel: "20/12/2026",
+    date: "2026-12-20",
     summary: "Trung tâm Đà Nẵng & Biển Mỹ Khê",
     activities: [
       {
         id: "d1-a1",
-        period: "Sáng",
+        period: "morning",
         time: "08:00",
         duration: "60 phút",
         title: "Ăn sáng mì Quảng & cà phê",
@@ -72,7 +72,7 @@ const INITIAL_DAYS: ItineraryDay[] = [
       },
       {
         id: "d1-a2",
-        period: "Sáng",
+        period: "morning",
         time: "09:30",
         duration: "90 phút",
         title: "Tham quan Bảo tàng Điêu khắc Chăm",
@@ -83,7 +83,7 @@ const INITIAL_DAYS: ItineraryDay[] = [
       },
       {
         id: "d1-a3",
-        period: "Trưa",
+        period: "noon",
         time: "12:00",
         duration: "90 phút",
         title: "Nhận phòng & nghỉ ngơi tự do",
@@ -95,7 +95,7 @@ const INITIAL_DAYS: ItineraryDay[] = [
       },
       {
         id: "d1-a4",
-        period: "Chiều",
+        period: "afternoon",
         time: "16:00",
         duration: "120 phút",
         title: "Dạo biển Mỹ Khê",
@@ -106,7 +106,7 @@ const INITIAL_DAYS: ItineraryDay[] = [
       },
       {
         id: "d1-a5",
-        period: "Tối",
+        period: "evening",
         time: "19:30",
         duration: "90 phút",
         title: "Ngắm Cầu Rồng & ăn tối ven sông Hàn",
@@ -120,12 +120,12 @@ const INITIAL_DAYS: ItineraryDay[] = [
   {
     id: "day-2",
     dayNumber: 2,
-    dateLabel: "21/12/2026",
+    date: "2026-12-21",
     summary: "Bán đảo Sơn Trà & Ngũ Hành Sơn",
     activities: [
       {
         id: "d2-a1",
-        period: "Sáng",
+        period: "morning",
         time: "08:00",
         duration: "150 phút",
         title: "Viếng Chùa Linh Ứng Bãi Bụt",
@@ -136,7 +136,7 @@ const INITIAL_DAYS: ItineraryDay[] = [
       },
       {
         id: "d2-a2",
-        period: "Chiều",
+        period: "afternoon",
         time: "14:30",
         duration: "150 phút",
         title: "Khám phá danh thắng Ngũ Hành Sơn",
@@ -147,7 +147,7 @@ const INITIAL_DAYS: ItineraryDay[] = [
       },
       {
         id: "d2-a3",
-        period: "Tối",
+        period: "evening",
         time: "19:00",
         duration: "90 phút",
         title: "Chợ đêm Helio",
@@ -161,12 +161,12 @@ const INITIAL_DAYS: ItineraryDay[] = [
   {
     id: "day-3",
     dayNumber: 3,
-    dateLabel: "22/12/2026",
+    date: "2026-12-22",
     summary: "Mua sắm đặc sản & ra sân bay",
     activities: [
       {
         id: "d3-a1",
-        period: "Sáng",
+        period: "morning",
         time: "09:00",
         duration: "120 phút",
         title: "Mua quà lưu niệm & đóng gói hành lý",
@@ -277,11 +277,12 @@ function resolveFocusTarget(
 }
 
 function periodFromTime(time: string): DayPeriod {
-  const hour = Number(time.split(":")[0] ?? "0")
-  if (hour < 12) return "Sáng"
-  if (hour < 14) return "Trưa"
-  if (hour < 18) return "Chiều"
-  return "Tối"
+  const hourPart = Number.parseInt(time.split(":")[0] ?? "", 10)
+  const hour = Number.isFinite(hourPart) ? hourPart : 0
+  if (hour < 12) return "morning"
+  if (hour < 14) return "noon"
+  if (hour < 18) return "afternoon"
+  return "evening"
 }
 
 export default function ItineraryPlanner({ tripId }: { tripId?: number } = {}) {
@@ -465,40 +466,53 @@ export default function ItineraryPlanner({ tripId }: { tripId?: number } = {}) {
       const previewDaysByNumber = new Map(
         preview.days.map((day) => [day.dayNumber, day])
       )
-      const mappedDays: ItineraryDay[] = confirmed.days.map((day) => {
-        const previewDay = previewDaysByNumber.get(day.dayNumber)
-        return {
-          id: `day-${day.dayNumber}`,
-          dayNumber: day.dayNumber,
-          dateLabel: formatDate(day.date, locale),
-          summary: day.summary ?? "",
-          activities: day.activities.map((activity, index) => {
-            const previewActivity = previewDay?.activities[index]
-            const rawLat = toFiniteCoord(previewActivity?.latitude)
-            const rawLng = toFiniteCoord(previewActivity?.longitude)
-            const hasValidCoords = rawLat !== null && rawLng !== null
-            const location = previewActivity?.location?.trim() || activity.notes || ""
+      const mappedDays: ItineraryDay[] = [...confirmed.days]
+        .sort((a, b) => a.dayNumber - b.dayNumber)
+        .map((day) => {
+          const previewDay = previewDaysByNumber.get(day.dayNumber)
+          const sortedActivities = [...day.activities].sort(
+            (a, b) => parseTimeToMinutes(a.startTime) - parseTimeToMinutes(b.startTime)
+          )
+          const previewByKey = new Map(
+            (previewDay?.activities ?? []).map((item) => [
+              `${formatTimeLabel(item.startTime)}|${item.title.trim()}`,
+              item,
+            ])
+          )
+          return {
+            id: `day-${day.dayNumber}`,
+            dayNumber: day.dayNumber,
+            date: day.date,
+            summary: day.summary ?? "",
+            activities: sortedActivities.map((activity, index) => {
+              const previewActivity =
+                previewByKey.get(`${formatTimeLabel(activity.startTime)}|${activity.title.trim()}`) ??
+                previewDay?.activities[index]
+              const rawLat = toFiniteCoord(previewActivity?.latitude)
+              const rawLng = toFiniteCoord(previewActivity?.longitude)
+              const hasValidCoords = rawLat !== null && rawLng !== null
+              const location = previewActivity?.location?.trim() || activity.notes || ""
 
-            return {
-              id: `activity-${activity.id}`,
-              period: periodFromTime(activity.startTime),
-              time: formatTimeLabel(activity.startTime),
-              duration: t("itineraryPlanner.activityDuration", {
-                minutes: Math.max(
-                  0,
-                  parseTimeToMinutes(activity.endTime) - parseTimeToMinutes(activity.startTime)
-                ),
-              }),
-              title: activity.title,
-              location,
-              lat: hasValidCoords ? rawLat : null,
-              lng: hasValidCoords ? rawLng : null,
-              estimatedCostVnd: Number(activity.estimatedCost ?? 0),
-              note: activity.description ?? undefined,
-            }
-          }),
-        }
-      })
+              return {
+                id: `activity-${activity.id}`,
+                period: periodFromTime(activity.startTime),
+                time: formatTimeLabel(activity.startTime),
+                duration: t("itineraryPlanner.activityDuration", {
+                  minutes: Math.max(
+                    0,
+                    parseTimeToMinutes(activity.endTime) - parseTimeToMinutes(activity.startTime)
+                  ),
+                }),
+                title: activity.title,
+                location,
+                lat: hasValidCoords ? rawLat : null,
+                lng: hasValidCoords ? rawLng : null,
+                estimatedCostVnd: Number(activity.estimatedCost ?? 0),
+                note: activity.description ?? undefined,
+              }
+            }),
+          }
+        })
       setDays(mappedDays)
       setItineraryCurrency((confirmed.currency || preview.currency || "VND").trim().toUpperCase())
       const firstDay = mappedDays[0]
@@ -749,7 +763,7 @@ export default function ItineraryPlanner({ tripId }: { tripId?: number } = {}) {
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div
               role="tablist"
-              aria-label="Chọn ngày trong lịch trình"
+              aria-label={t("itineraryPlanner.daySelectorAria")}
               className="flex flex-wrap gap-2"
             >
               {days.map((day) => {
@@ -769,8 +783,8 @@ export default function ItineraryPlanner({ tripId }: { tripId?: number } = {}) {
                     )}
                   >
                     <CalendarDays aria-hidden="true" className="size-4" />
-                    <span>Ngày {day.dayNumber}</span>
-                    <span className="text-xs opacity-80">({day.dateLabel})</span>
+                    <span>{t("itineraryPlanner.dayTabLabel", { number: day.dayNumber })}</span>
+                    <span className="text-xs opacity-80">({formatDate(day.date, locale)})</span>
                   </button>
                 )
               })}
@@ -779,7 +793,7 @@ export default function ItineraryPlanner({ tripId }: { tripId?: number } = {}) {
             {/* Chuyển tab Lịch trình / Bản đồ trên Mobile & Tablet */}
             <div
               role="tablist"
-              aria-label="Chế độ xem trên màn hình nhỏ"
+              aria-label={t("itineraryPlanner.mobileViewAria")}
               className="grid grid-cols-2 gap-1 rounded-xl border border-border bg-muted p-1 lg:hidden"
             >
               <button
@@ -795,7 +809,7 @@ export default function ItineraryPlanner({ tripId }: { tripId?: number } = {}) {
                 )}
               >
                 <List aria-hidden="true" className="size-4" />
-                Lịch trình
+                {t("itineraryPlanner.mobileListTab")}
               </button>
               <button
                 type="button"
@@ -810,7 +824,7 @@ export default function ItineraryPlanner({ tripId }: { tripId?: number } = {}) {
                 )}
               >
                 <MapIcon aria-hidden="true" className="size-4" />
-                Bản đồ ({mapPoints.length})
+                {t("itineraryPlanner.mobileMapTab", { count: mapPoints.length })}
               </button>
             </div>
           </div>
@@ -827,125 +841,166 @@ export default function ItineraryPlanner({ tripId }: { tripId?: number } = {}) {
               <div className="flex items-center justify-between gap-2 rounded-xl border border-border bg-secondary/40 px-4 py-2.5">
                 <div>
                   <p className="font-heading text-sm font-semibold text-foreground">
-                    Ngày {currentDay.dayNumber} · {currentDay.summary}
+                    {t("itineraryPlanner.daySummaryHeading", { number: currentDay.dayNumber })}
+                    {currentDay.summary ? ` · ${currentDay.summary}` : ""}
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    {currentDay.activities.length} hoạt động · {mapPoints.length} điểm trên bản đồ
+                    {t("itineraryPlanner.dayActivityStats", {
+                      count: currentDay.activities.length,
+                      mapCount: mapPoints.length,
+                    })}
                   </p>
                 </div>
-                <Badge variant="secondary">Ước tính</Badge>
+                <Badge variant="secondary">{t("common.estimatedBadge")}</Badge>
               </div>
 
-              <ul className="flex flex-col gap-3" aria-label={`Hoạt động ngày ${currentDay.dayNumber}`}>
-                {currentDay.activities.map((activity, index) => {
-                  const isSelected = activity.id === resolvedActiveActivityId
-                  const markerOrder = markerOrderByActivityId.get(activity.id)
-                  const hasCoord = markerOrder !== undefined
+              {currentDay.activities.length === 0 ? (
+                <div
+                  role="status"
+                  className="flex flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-border bg-card px-6 py-10 text-center"
+                >
+                  <span className="flex size-10 items-center justify-center rounded-xl bg-secondary text-primary">
+                    <CalendarDays aria-hidden="true" className="size-5" />
+                  </span>
+                  <p className="font-heading text-base font-semibold text-foreground">
+                    {t("itineraryPlanner.dayEmptyTitle", { number: currentDay.dayNumber })}
+                  </p>
+                  <p className="max-w-sm text-sm text-muted-foreground">
+                    {t("itineraryPlanner.dayEmptyDescription")}
+                  </p>
+                </div>
+              ) : (
+                <ul
+                  className="flex flex-col gap-3"
+                  aria-label={t("itineraryPlanner.dayActivitiesAria", {
+                    number: currentDay.dayNumber,
+                  })}
+                >
+                  {currentDay.activities.map((activity, index) => {
+                    const isSelected = activity.id === resolvedActiveActivityId
+                    const markerOrder = markerOrderByActivityId.get(activity.id)
+                    const hasCoord = markerOrder !== undefined
+                    const periodKey = periodFromTime(activity.time)
 
-                  return (
-                    <li
-                      key={activity.id}
-                      ref={(el) => {
-                        cardRefs.current[activity.id] = el
-                      }}
-                      className={cn(
-                        "rounded-2xl border bg-card p-4 transition-colors",
-                        isSelected
-                          ? "border-accent ring-2 ring-accent/40"
-                          : "border-border hover:border-primary/40"
-                      )}
-                    >
-                      <div className="flex items-start gap-3">
-                        <button
-                          type="button"
-                          onClick={() => setActiveActivityId(activity.id)}
-                          aria-pressed={isSelected}
-                          className="flex flex-1 items-start gap-3 text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none rounded-xl"
-                        >
-                          <span
-                            className={cn(
-                              "mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-bold",
-                              hasCoord
-                                ? isSelected
-                                  ? "bg-accent text-accent-foreground"
-                                  : "bg-primary text-primary-foreground"
-                                : "bg-muted text-muted-foreground"
-                            )}
-                            aria-label={
-                              hasCoord
-                                ? `Điểm dừng số ${markerOrder}`
-                                : "Hoạt động chưa có tọa độ"
-                            }
+                    return (
+                      <li
+                        key={activity.id}
+                        ref={(el) => {
+                          cardRefs.current[activity.id] = el
+                        }}
+                        className={cn(
+                          "rounded-2xl border bg-card p-4 transition-colors",
+                          isSelected
+                            ? "border-accent ring-2 ring-accent/40"
+                            : "border-border hover:border-primary/40"
+                        )}
+                      >
+                        <div className="flex items-start gap-3">
+                          <button
+                            type="button"
+                            onClick={() => setActiveActivityId(activity.id)}
+                            aria-pressed={isSelected}
+                            className="flex flex-1 items-start gap-3 rounded-xl text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                           >
-                            {hasCoord ? markerOrder : <MapPinOff aria-hidden="true" className="size-3.5" />}
-                          </span>
+                            <span
+                              className={cn(
+                                "mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-bold",
+                                hasCoord
+                                  ? isSelected
+                                    ? "bg-accent text-accent-foreground"
+                                    : "bg-primary text-primary-foreground"
+                                  : "bg-muted text-muted-foreground"
+                              )}
+                              aria-label={
+                                hasCoord
+                                  ? t("itineraryPlanner.markerOrderAria", { order: markerOrder })
+                                  : t("itineraryPlanner.markerNoCoordsAria")
+                              }
+                            >
+                              {hasCoord ? (
+                                markerOrder
+                              ) : (
+                                <MapPinOff aria-hidden="true" className="size-3.5" />
+                              )}
+                            </span>
 
-                          <div className="min-w-0 flex-1">
-                            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                              <span className="font-medium text-foreground">{activity.period}</span>
-                              <span>·</span>
-                              <span className="inline-flex items-center gap-1 tabular-nums">
-                                <Clock aria-hidden="true" className="size-3" />
-                                {activity.time} ({activity.duration})
-                              </span>
-                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                                <span className="font-medium text-foreground">
+                                  {t(`itineraryPlanner.periods.${periodKey}`)}
+                                </span>
+                                <span>·</span>
+                                <span className="inline-flex items-center gap-1 tabular-nums">
+                                  <Clock aria-hidden="true" className="size-3" />
+                                  {activity.time} ({activity.duration})
+                                </span>
+                              </div>
 
-                            <h3 className="mt-1 font-heading text-base font-semibold text-foreground">
-                              {activity.title}
-                            </h3>
+                              <h3 className="mt-1 font-heading text-base font-semibold text-foreground">
+                                {activity.title}
+                              </h3>
 
-                            <p className="mt-1 flex items-center gap-1.5 text-sm text-muted-foreground">
-                              <MapPin aria-hidden="true" className="size-3.5 shrink-0 text-primary" />
-                              <span className="truncate">{activity.location}</span>
-                            </p>
+                              <p className="mt-1 flex items-center gap-1.5 text-sm text-muted-foreground">
+                                <MapPin aria-hidden="true" className="size-3.5 shrink-0 text-primary" />
+                                <span className="truncate">{activity.location}</span>
+                              </p>
 
-                            <div className="mt-2 flex flex-wrap items-center gap-2">
-                              <span className="text-xs font-medium text-foreground tabular-nums">
-                                {activity.estimatedCostVnd > 0
-                                  ? formatCurrency(activity.estimatedCostVnd, itineraryCurrency, locale)
-                                  : formatFreeCost(itineraryCurrency, locale, t)}
-                              </span>
-                              {!hasCoord ? (
-                                <Badge variant="outline" className="text-[11px]">
-                                  Thiếu tọa độ
-                                </Badge>
+                              <div className="mt-2 flex flex-wrap items-center gap-2">
+                                <span className="text-xs font-medium text-foreground tabular-nums">
+                                  {activity.estimatedCostVnd > 0
+                                    ? formatCurrency(
+                                        activity.estimatedCostVnd,
+                                        itineraryCurrency,
+                                        locale
+                                      )
+                                    : formatFreeCost(itineraryCurrency, locale, t)}
+                                </span>
+                                {!hasCoord ? (
+                                  <Badge variant="outline" className="text-[11px]">
+                                    {t("itineraryPlanner.missingCoordsBadge")}
+                                  </Badge>
+                                ) : null}
+                              </div>
+
+                              {activity.note ? (
+                                <p className="mt-1.5 text-xs text-muted-foreground">{activity.note}</p>
                               ) : null}
                             </div>
+                          </button>
 
-                            {activity.note ? (
-                              <p className="mt-1.5 text-xs text-muted-foreground">{activity.note}</p>
-                            ) : null}
+                          {/* Nút đổi thứ tự thay thế kéo thả (accessibility) */}
+                          <div className="flex shrink-0 flex-col gap-1">
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-sm"
+                              disabled={index === 0}
+                              onClick={() => handleMoveActivity(index, index - 1)}
+                              aria-label={t("itineraryPlanner.moveUpAria", {
+                                title: activity.title,
+                              })}
+                            >
+                              <MoveUp aria-hidden="true" className="size-4" />
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-sm"
+                              disabled={index === currentDay.activities.length - 1}
+                              onClick={() => handleMoveActivity(index, index + 1)}
+                              aria-label={t("itineraryPlanner.moveDownAria", {
+                                title: activity.title,
+                              })}
+                            >
+                              <MoveDown aria-hidden="true" className="size-4" />
+                            </Button>
                           </div>
-                        </button>
-
-                        {/* Nút đổi thứ tự thay thế kéo thả (accessibility) */}
-                        <div className="flex shrink-0 flex-col gap-1">
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon-sm"
-                            disabled={index === 0}
-                            onClick={() => handleMoveActivity(index, index - 1)}
-                            aria-label={`Đưa "${activity.title}" lên`}
-                          >
-                            <MoveUp aria-hidden="true" className="size-4" />
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon-sm"
-                            disabled={index === currentDay.activities.length - 1}
-                            onClick={() => handleMoveActivity(index, index + 1)}
-                            aria-label={`Đưa "${activity.title}" xuống`}
-                          >
-                            <MoveDown aria-hidden="true" className="size-4" />
-                          </Button>
                         </div>
-                      </div>
-                    </li>
-                  )
-                })}
-              </ul>
+                      </li>
+                    )
+                  })}
+                </ul>
+              )}
             </div>
 
             {/* Bản đồ tương tác */}
@@ -1091,55 +1146,62 @@ export default function ItineraryPlanner({ tripId }: { tripId?: number } = {}) {
                     {day.summary && (
                       <p className="mt-1 text-sm text-muted-foreground">{day.summary}</p>
                     )}
-                    <ul className="mt-3 flex flex-col gap-2.5">
-                      {day.activities.map((activity, index) => (
-                        <li
-                          key={`${day.dayNumber}-${index}`}
-                          className="rounded-xl border border-border/70 bg-background/60 p-3"
-                        >
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <p className="font-medium">{activity.title}</p>
-                            <span className="text-xs text-muted-foreground tabular-nums">
-                              {formatTimeLabel(activity.startTime)}–
-                              {formatTimeLabel(activity.endTime)}
-                            </span>
-                          </div>
-                          {activity.location && (
-                            <p className="mt-1 flex items-center gap-1.5 text-sm text-muted-foreground">
-                              <MapPin
-                                aria-hidden="true"
-                                className="size-3.5 shrink-0 text-primary"
-                              />
-                              <span className="truncate">{activity.location}</span>
-                            </p>
-                          )}
-                          <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
-                            <span className="font-medium tabular-nums">
-                              {Number(activity.estimatedCost) > 0
-                                ? formatCurrency(
-                                    Number(activity.estimatedCost),
-                                    preview.currency,
-                                    locale
-                                  )
-                                : formatFreeCost(preview.currency, locale, t)}
-                            </span>
-                            <Badge
-                              variant={activity.verified ? "secondary" : "outline"}
-                              className="gap-1"
-                            >
-                              {activity.verified ? (
-                                <BadgeCheck aria-hidden="true" className="size-3.5" />
-                              ) : (
-                                <BadgeX aria-hidden="true" className="size-3.5" />
-                              )}
-                              {activity.verified
-                                ? t("itineraryPlanner.preview.placeVerified")
-                                : t("itineraryPlanner.preview.placeUnverified")}
-                            </Badge>
-                          </div>
-                        </li>
-                      ))}
-                    </ul>
+                    {day.activities.length === 0 ? (
+                      <p className="mt-3 rounded-xl border border-dashed border-border px-3 py-4 text-center text-sm text-muted-foreground">
+                        {t("itineraryPlanner.dayEmptyTitle", { number: day.dayNumber })}
+                      </p>
+                    ) : (
+                      <ul className="mt-3 flex flex-col gap-2.5">
+                        {day.activities.map((activity, index) => (
+                          <li
+                            key={`${day.dayNumber}-${index}`}
+                            className="rounded-xl border border-border/70 bg-background/60 p-3"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <p className="font-medium">{activity.title}</p>
+                              <span className="text-xs text-muted-foreground tabular-nums">
+                                {t(`itineraryPlanner.periods.${periodFromTime(activity.startTime)}`)} ·{" "}
+                                {formatTimeLabel(activity.startTime)}–
+                                {formatTimeLabel(activity.endTime)}
+                              </span>
+                            </div>
+                            {activity.location && (
+                              <p className="mt-1 flex items-center gap-1.5 text-sm text-muted-foreground">
+                                <MapPin
+                                  aria-hidden="true"
+                                  className="size-3.5 shrink-0 text-primary"
+                                />
+                                <span className="truncate">{activity.location}</span>
+                              </p>
+                            )}
+                            <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+                              <span className="font-medium tabular-nums">
+                                {Number(activity.estimatedCost) > 0
+                                  ? formatCurrency(
+                                      Number(activity.estimatedCost),
+                                      preview.currency,
+                                      locale
+                                    )
+                                  : formatFreeCost(preview.currency, locale, t)}
+                              </span>
+                              <Badge
+                                variant={activity.verified ? "secondary" : "outline"}
+                                className="gap-1"
+                              >
+                                {activity.verified ? (
+                                  <BadgeCheck aria-hidden="true" className="size-3.5" />
+                                ) : (
+                                  <BadgeX aria-hidden="true" className="size-3.5" />
+                                )}
+                                {activity.verified
+                                  ? t("itineraryPlanner.preview.placeVerified")
+                                  : t("itineraryPlanner.preview.placeUnverified")}
+                              </Badge>
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
                   </li>
                 ))}
               </ul>

@@ -143,6 +143,16 @@ class GlobalExceptionHandlerTest {
                 .andExpect(jsonPath("$.traceId").isNotEmpty());
     }
 
+    @Test
+    void shouldReturn409Err009WithDetailsOnScheduleConflictException() throws Exception {
+        mockMvc.perform(get("/test/schedule-conflict"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ERR-009"))
+                .andExpect(jsonPath("$.details", hasSize(1)))
+                .andExpect(jsonPath("$.details[0].field").value("startTime"))
+                .andExpect(jsonPath("$.traceId").isNotEmpty());
+    }
+
     @RestController
     @Validated
     static class TestErrorController {
@@ -206,6 +216,11 @@ class GlobalExceptionHandlerTest {
                     "AI trả dữ liệu sai cấu trúc",
                     List.of(new ApiErrorResponse.FieldIssue("days", "Thiếu trường days"))
             );
+        }
+
+        @GetMapping("/test/schedule-conflict")
+        String scheduleConflict() {
+            throw new ScheduleConflictException("startTime", "BR-006: Thời gian hoạt động bị trùng lặp");
         }
     }
 

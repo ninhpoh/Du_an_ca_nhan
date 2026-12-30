@@ -29,6 +29,7 @@ import com.backend.user.repository.UserPreferenceRepository;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -58,6 +59,7 @@ public class ItineraryGenerationService {
     private final ItineraryDayRepository itineraryDayRepository;
     private final ActivityRepository activityRepository;
     private final ItineraryVersionRepository itineraryVersionRepository;
+    private final DailyScheduleBuilder dailyScheduleBuilder;
     private final ObjectMapper objectMapper;
 
     public ItineraryGenerationService(
@@ -73,6 +75,37 @@ public class ItineraryGenerationService {
             ItineraryVersionRepository itineraryVersionRepository,
             ObjectMapper objectMapper
     ) {
+        this(
+                tripRepository,
+                destinationRepository,
+                userPreferenceRepository,
+                aiItineraryClient,
+                aiPayloadValidator,
+                placeVerificationService,
+                itineraryRepository,
+                itineraryDayRepository,
+                activityRepository,
+                itineraryVersionRepository,
+                new DailyScheduleBuilder(new DailyScheduleValidator()),
+                objectMapper
+        );
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public ItineraryGenerationService(
+            TripRepository tripRepository,
+            DestinationRepository destinationRepository,
+            UserPreferenceRepository userPreferenceRepository,
+            AiItineraryClient aiItineraryClient,
+            AiPayloadValidator aiPayloadValidator,
+            PlaceVerificationService placeVerificationService,
+            ItineraryRepository itineraryRepository,
+            ItineraryDayRepository itineraryDayRepository,
+            ActivityRepository activityRepository,
+            ItineraryVersionRepository itineraryVersionRepository,
+            DailyScheduleBuilder dailyScheduleBuilder,
+            ObjectMapper objectMapper
+    ) {
         this.tripRepository = tripRepository;
         this.destinationRepository = destinationRepository;
         this.userPreferenceRepository = userPreferenceRepository;
@@ -83,6 +116,7 @@ public class ItineraryGenerationService {
         this.itineraryDayRepository = itineraryDayRepository;
         this.activityRepository = activityRepository;
         this.itineraryVersionRepository = itineraryVersionRepository;
+        this.dailyScheduleBuilder = dailyScheduleBuilder;
         this.objectMapper = objectMapper;
     }
 
@@ -120,7 +154,7 @@ public class ItineraryGenerationService {
 
         for (AiItineraryPayload.AiDay day : payload.days()) {
             List<ItineraryPreviewDto.PreviewActivity> previewActivities = new ArrayList<>();
-            for (AiItineraryPayload.AiActivity activity : day.activities()) {
+            for (AiItineraryPayload.AiActivity activity : dailyScheduleBuilder.sortActivities(day.activities())) {
                 boolean verified = verifyPlace(activity, destinationName);
                 BigDecimal cost = normalizeCost(activity.estimatedCost());
                 totalEstimatedCost = totalEstimatedCost.add(cost);
@@ -202,21 +236,24 @@ public class ItineraryGenerationService {
         itinerary.setStatus(ITINERARY_STATUS_ACTIVE);
         itinerary = itineraryRepository.save(itinerary);
 
+        List<ItineraryDay> builtDays = dailyScheduleBuilder.buildDays(
+                trip,
+                ZoneId.of(DEFAULT_TIMEZONE),
+                payload.days()
+        );
         List<ItineraryResponseDto.DayResponse> dayResponses = new ArrayList<>();
         List<Map<String, Object>> snapshotDays = new ArrayList<>();
 
-        for (AiItineraryPayload.AiDay day : payload.days()) {
-            ItineraryDay itineraryDay = new ItineraryDay();
+        for (int dayIndex = 0; dayIndex < payload.days().size(); dayIndex++) {
+            AiItineraryPayload.AiDay day = payload.days().get(dayIndex);
+            ItineraryDay itineraryDay = builtDays.get(dayIndex);
             itineraryDay.setItineraryId(itinerary.getId());
-            itineraryDay.setDayNumber(day.dayNumber());
-            itineraryDay.setDate(day.date());
-            itineraryDay.setSummary(day.summary());
             ItineraryDay savedDay = itineraryDayRepository.save(itineraryDay);
 
             List<ItineraryResponseDto.ActivityResponse> activityResponses = new ArrayList<>();
             List<Map<String, Object>> snapshotActivities = new ArrayList<>();
 
-            for (AiItineraryPayload.AiActivity activity : day.activities()) {
+            for (AiItineraryPayload.AiActivity activity : dailyScheduleBuilder.sortActivities(day.activities())) {
                 LocalDateTime startTime = day.date().atTime(activity.startTime());
                 LocalDateTime endTime = day.date().atTime(activity.endTime());
 
