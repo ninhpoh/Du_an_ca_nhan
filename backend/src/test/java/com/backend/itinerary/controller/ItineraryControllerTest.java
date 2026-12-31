@@ -18,10 +18,13 @@ import com.backend.common.exception.ForbiddenException;
 import com.backend.common.exception.GlobalExceptionHandler;
 import com.backend.common.exception.ResourceNotFoundException;
 import com.backend.config.SecurityConfig;
+import com.backend.itinerary.dto.ActivitySuggestionDto;
 import com.backend.itinerary.dto.ConfirmItineraryRequest;
 import com.backend.itinerary.dto.GenerateItineraryRequest;
 import com.backend.itinerary.dto.ItineraryPreviewDto;
 import com.backend.itinerary.dto.ItineraryResponseDto;
+import com.backend.itinerary.dto.SuggestActivitiesRequest;
+import com.backend.itinerary.service.ActivityRecommendationService;
 import com.backend.itinerary.service.ItineraryGenerationService;
 import com.backend.security.JwtAuthenticationFilter;
 import com.backend.security.JwtService;
@@ -84,6 +87,9 @@ class ItineraryControllerTest {
 
     @MockitoBean
     private ItineraryGenerationService itineraryGenerationService;
+
+    @MockitoBean
+    private ActivityRecommendationService activityRecommendationService;
 
     private ItineraryPreviewDto previewDto() {
         return new ItineraryPreviewDto(
@@ -397,5 +403,103 @@ class ItineraryControllerTest {
                 .andExpect(jsonPath("$.code").value("ERR-006"))
                 .andExpect(jsonPath("$.details[0].field").value("days"))
                 .andExpect(jsonPath("$.traceId").isNotEmpty());
+    }
+
+    @Test
+    void shouldReturn200WithActivitySuggestionsWhenOwnerRequests() throws Exception {
+        String token = jwtService.generateAccessToken(42L, "traveler@example.com");
+        when(activityRecommendationService.suggestActivities(
+                eq(100L),
+                eq(501L),
+                eq(42L),
+                any(SuggestActivitiesRequest.class)
+        )).thenReturn(List.of(
+                new ActivitySuggestionDto(
+                        "Uống cà phê Sơn Trà",
+                        "Ngắm vịnh Đà Nẵng",
+                        "Sơn Trà Marina",
+                        16.1051,
+                        108.2572,
+                        LocalTime.of(15, 0),
+                        LocalTime.of(16, 30),
+                        new BigDecimal("90000.00"),
+                        true,
+                        true,
+                        false,
+                        false,
+                        "Ước tính cho 2 người"
+                )
+        ));
+
+        mockMvc.perform(post("/api/trips/100/itinerary/days/501/suggest-activities")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                { "period": "AFTERNOON", "notes": "View biển" }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].title").value("Uống cà phê Sơn Trà"))
+                .andExpect(jsonPath("$[0].estimatedCost").value(90000.00))
+                .andExpect(jsonPath("$[0].isEstimated").value(true))
+                .andExpect(jsonPath("$[0].verified").value(true))
+                .andExpect(jsonPath("$[0].timeConflict").value(false))
+                .andExpect(jsonPath("$[0].exceedsRemainingBudget").value(false));
+    }
+
+    @Test
+    void shouldReturn401Err004WhenSuggestingActivitiesWithoutToken() throws Exception {
+        mockMvc.perform(post("/api/trips/100/itinerary/days/501/suggest-activities")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("ERR-004"));
+
+        verify(activityRecommendationService, never()).suggestActivities(any(), any(), any(), any());
+    }
+
+    @Test
+    void shouldReturn403Err003WhenNonOwnerRequestsActivitySuggestions() throws Exception {
+        String token = jwtService.generateAccessToken(42L, "traveler@example.com");
+        when(activityRecommendationService.suggestActivities(eq(100L), eq(501L), eq(42L), isNull()))
+                .thenThrow(new ForbiddenException("Bạn không có quyền gợi ý hoạt động cho chuyến đi này"));
+
+        mockMvc.perform(post("/api/trips/100/itinerary/days/501/suggest-activities")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("ERR-003"));
+    }
+
+    @Test
+    void shouldReturn400Err001WhenSuggestPeriodIsInvalid() throws Exception {
+        String token = jwtService.generateAccessToken(42L, "traveler@example.com");
+
+        mockMvc.perform(post("/api/trips/100/itinerary/days/501/suggest-activities")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                { "period": "MIDNIGHT" }
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("ERR-001"))
+                .andExpect(jsonPath("$.details[0].field").value("period"));
+
+        verify(activityRecommendationService, never()).suggestActivities(any(), any(), any(), any());
+    }
+
+    @Test
+    void shouldReturn503Err005WhenAiUnavailableForSuggestions() throws Exception {
+        String token = jwtService.generateAccessToken(42L, "traveler@example.com");
+        when(activityRecommendationService.suggestActivities(eq(100L), eq(501L), eq(42L), isNull()))
+                .thenThrow(new AiServiceException(
+                        HttpStatus.SERVICE_UNAVAILABLE,
+                        "ERR-005",
+                        "Dịch vụ AI tạm thời không khả dụng"
+                ));
+
+        mockMvc.perform(post("/api/trips/100/itinerary/days/501/suggest-activities")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.code").value("ERR-005"));
     }
 }

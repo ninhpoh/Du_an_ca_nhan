@@ -88,6 +88,9 @@ public class PromptTemplateLoader {
         Map<String, String> values = new java.util.HashMap<>(baseTripValues(trip, context.additionalNotes()));
         values.put("dayNumber", String.valueOf(context.dayNumber() == null ? 1 : context.dayNumber()));
         values.put("dayDate", formatDate(context.dayDate()));
+        values.put("remainingBudget", context.remainingBudget() == null
+                ? "0"
+                : context.remainingBudget().toPlainString());
         values.put("preferredPeriod", safeText(context.preferredPeriod(), "LINH HOẠT"));
         values.put("existingActivities", formatExistingActivities(context.existingActivities()));
         return renderTemplate(suggestUserTemplate, values);

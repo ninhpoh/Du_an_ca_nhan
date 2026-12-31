@@ -182,6 +182,7 @@ class ActivityRecommendationServiceTest {
                 .containsExactly("tham quan", "ẩm thực địa phương", "văn hóa");
         assertThat(ctx.preferredPeriod()).isEqualTo("EVENING");
         assertThat(ctx.additionalNotes()).isEqualTo("Ưu tiên thư giãn");
+        assertThat(ctx.remainingBudget()).isEqualByComparingTo(new BigDecimal("400000.00"));
     }
 
     @Test

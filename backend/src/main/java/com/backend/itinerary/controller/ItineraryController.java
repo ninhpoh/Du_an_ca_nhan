@@ -1,12 +1,17 @@
 package com.backend.itinerary.controller;
 
+import com.backend.itinerary.dto.ActivitySuggestionDto;
 import com.backend.itinerary.dto.ConfirmItineraryRequest;
 import com.backend.itinerary.dto.GenerateItineraryRequest;
 import com.backend.itinerary.dto.ItineraryPreviewDto;
 import com.backend.itinerary.dto.ItineraryResponseDto;
+import com.backend.itinerary.dto.SuggestActivitiesRequest;
+import com.backend.itinerary.service.ActivityRecommendationService;
 import com.backend.itinerary.service.ItineraryGenerationService;
 import com.backend.security.JwtPrincipal;
 import jakarta.validation.Valid;
+import java.util.List;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -21,9 +26,15 @@ import org.springframework.web.bind.annotation.RestController;
 public class ItineraryController {
 
     private final ItineraryGenerationService itineraryGenerationService;
+    private final ActivityRecommendationService activityRecommendationService;
 
-    public ItineraryController(ItineraryGenerationService itineraryGenerationService) {
+    @Autowired
+    public ItineraryController(
+            ItineraryGenerationService itineraryGenerationService,
+            ActivityRecommendationService activityRecommendationService
+    ) {
         this.itineraryGenerationService = itineraryGenerationService;
+        this.activityRecommendationService = activityRecommendationService;
     }
 
     @PostMapping("/generate")
@@ -42,5 +53,20 @@ public class ItineraryController {
             @Valid @RequestBody ConfirmItineraryRequest request
     ) {
         return itineraryGenerationService.confirmGeneratedItinerary(tripId, principal.userId(), request);
+    }
+
+    @PostMapping("/days/{dayId}/suggest-activities")
+    public List<ActivitySuggestionDto> suggestActivities(
+            @AuthenticationPrincipal JwtPrincipal principal,
+            @PathVariable("tripId") Long tripId,
+            @PathVariable("dayId") Long dayId,
+            @RequestBody(required = false) @Valid SuggestActivitiesRequest request
+    ) {
+        return activityRecommendationService.suggestActivities(
+                tripId,
+                dayId,
+                principal.userId(),
+                request
+        );
     }
 }

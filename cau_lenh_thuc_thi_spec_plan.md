@@ -190,7 +190,7 @@ Plan FR-020 đã được duyệt. Dùng skill executing-plans triển khai từ
 Xong dùng verification-before-completion chạy .\gradlew.bat test (backend/) và npm run lint; npm run typecheck; npm run build (frontend/), báo cáo git diff --stat.
 ```
 
-### 4.4. `FR-021` — Activity Recommendation 
+### 4.4. `FR-021` — Activity Recommendation ****
 ```text
 Đọc AGENTS.md, Spec docs/superpowers/specs/2026-12-28-fr-021-activity-recommendation-design.md và Plan docs/superpowers/plans/2026-12-28-fr-021-activity-recommendation.md.
 Plan FR-021 đã được duyệt. Dùng skill executing-plans triển khai từng Task theo đúng TDD:
@@ -198,7 +198,7 @@ Plan FR-021 đã được duyệt. Dùng skill executing-plans triển khai từ
 Xong dùng verification-before-completion chạy .\gradlew.bat test (backend/) và npm run lint; npm run typecheck; npm run build (frontend/), báo cáo git diff --stat.
 ```
 
-### 4.5. `FR-041` — View Daily Itinerary
+### 4.5. `FR-041` — View Daily Itinerary ****
 ```text
 Đọc AGENTS.md, DESIGN.md, Spec docs/superpowers/specs/2026-12-28-fr-041-view-daily-itinerary-design.md và Plan docs/superpowers/plans/2026-12-28-fr-041-view-daily-itinerary.md.
 Plan FR-041 đã được duyệt. Dùng skill executing-plans triển khai từng Task theo đúng TDD:

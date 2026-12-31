@@ -5,7 +5,7 @@ import jakarta.validation.constraints.Size;
 
 public record SuggestActivitiesRequest(
         @Pattern(
-                regexp = "(?i)^(MORNING|NOON|AFTERNOON|EVENING)?$",
+                regexp = "(?i)^\\s*(MORNING|NOON|AFTERNOON|EVENING)?\\s*$",
                 message = "Khung giờ gợi ý phải là MORNING, NOON, AFTERNOON hoặc EVENING"
         )
         String period,

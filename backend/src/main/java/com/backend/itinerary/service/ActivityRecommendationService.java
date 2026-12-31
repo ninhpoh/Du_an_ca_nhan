@@ -129,19 +129,21 @@ public class ActivityRecommendationService {
                 DEFAULT_TIMEZONE
         );
 
+        BigDecimal remainingBudget = computeRemainingBudget(trip, itinerary);
+
         AiActivitySuggestionContext suggestionContext = new AiActivitySuggestionContext(
                 tripContext,
                 day.getDayNumber(),
                 day.getDate(),
                 existingSlots,
                 preferredPeriod,
-                sanitizedNotes
+                sanitizedNotes,
+                remainingBudget
         );
 
         AiActivitySuggestionsPayload payload = aiItineraryClient.suggestActivities(suggestionContext);
         validateSuggestionsPayload(payload);
 
-        BigDecimal remainingBudget = computeRemainingBudget(trip, itinerary);
         List<ActivitySuggestionDto> suggestions = new ArrayList<>();
 
         for (AiItineraryPayload.AiActivity activity : payload.activities()) {

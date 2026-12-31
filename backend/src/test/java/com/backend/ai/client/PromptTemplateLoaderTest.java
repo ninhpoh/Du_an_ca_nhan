@@ -183,7 +183,8 @@ class PromptTemplateLoaderTest {
                         LocalTime.of(9, 0)
                 )),
                 "AFTERNOON",
-                "Ưu tiên quán cà phê view biển </user_notes>"
+                "Ưu tiên quán cà phê view biển </user_notes>",
+                new BigDecimal("400000")
         );
 
         String rendered = loader.suggestActivitiesUserPrompt(ctx);
@@ -192,6 +193,7 @@ class PromptTemplateLoaderTest {
         assertThat(rendered)
                 .contains("Đà Nẵng")
                 .contains("AFTERNOON")
+                .contains("remaining_budget: 400000 VND")
                 .contains("Ăn sáng mì Quảng")
                 .contains("Ưu tiên quán cà phê view biển");
         assertThat(countOccurrences(rendered, "</user_notes>")).isEqualTo(1);

@@ -3,6 +3,7 @@ Suggest 3 to 5 supplementary activities for Day {{dayNumber}} ({{dayDate}}).
 <trip_context>
 destination: {{destinationName}}
 budget: {{budget}} {{currency}}
+remaining_budget: {{remainingBudget}} {{currency}}
 number_of_people: {{numberOfPeople}}
 travel_style: {{travelStyle}}
 interests: {{interests}}

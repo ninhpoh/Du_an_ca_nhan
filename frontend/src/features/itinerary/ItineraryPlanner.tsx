@@ -12,6 +12,7 @@ import {
   MapPinOff,
   MoveDown,
   MoveUp,
+  Plus,
   RotateCw,
   Sparkles,
   X,
@@ -26,7 +27,13 @@ import { useI18n } from "@/i18n/useI18n"
 import { formatCurrencyVND, formatDate } from "@/lib/formatters"
 import { cn } from "@/lib/utils"
 import { ApiError } from "@/services/api-client"
-import { itineraryApi, type ItineraryPayload, type ItineraryPreview } from "@/services/itinerary-api"
+import {
+  itineraryApi,
+  type ActivitySuggestion,
+  type ItineraryPayload,
+  type ItineraryPreview,
+  type SuggestionPeriod,
+} from "@/services/itinerary-api"
 
 type DayPeriod = "morning" | "noon" | "afternoon" | "evening"
 
@@ -42,10 +49,12 @@ interface ActivityItem {
   estimatedCostVnd: number
   note?: string
   isVerified?: boolean
+  isEstimated?: boolean
 }
 
 interface ItineraryDay {
   id: string
+  backendDayId?: number
   dayNumber: number
   date: string
   summary: string
@@ -314,6 +323,17 @@ export default function ItineraryPlanner({ tripId }: { tripId?: number } = {}) {
   const isConfirmingRef = useRef(false)
   const [confirmError, setConfirmError] = useState<string | null>(null)
   const [successMessage, setSuccessMessage] = useState<string | null>(null)
+  const [isSuggestOpen, setIsSuggestOpen] = useState(false)
+  const [suggestPeriod, setSuggestPeriod] = useState<SuggestionPeriod | "">("")
+  const [suggestNotes, setSuggestNotes] = useState("")
+  const [suggestStatus, setSuggestStatus] = useState<"idle" | "loading" | "loaded" | "error">("idle")
+  const [suggestError, setSuggestError] = useState<AiErrorState | null>(null)
+  const [suggestions, setSuggestions] = useState<ActivitySuggestion[]>([])
+  const [addedSuggestionKeys, setAddedSuggestionKeys] = useState<string[]>([])
+  const suggestDialogRef = useRef<HTMLDivElement>(null)
+  const suggestButtonRef = useRef<HTMLButtonElement | null>(null)
+  const isSuggestingRef = useRef(false)
+  const nextSuggestedIdRef = useRef(1)
 
   const hasItinerary = tripId !== undefined && days.length > 0
   const isPreviewOpen = preview !== null
@@ -390,6 +410,47 @@ export default function ItineraryPlanner({ tripId }: { tripId?: number } = {}) {
       target?.focus()
     }
   }, [aiStatus, isPreviewOpen])
+
+  useEffect(() => {
+    if (!isSuggestOpen) return
+    const opener = suggestButtonRef.current
+    suggestDialogRef.current?.focus()
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !isSuggestingRef.current) {
+        setIsSuggestOpen(false)
+        return
+      }
+      if (event.key === "Tab") {
+        const dialog = suggestDialogRef.current
+        if (!dialog) return
+        const focusable = Array.from(dialog.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR))
+        if (focusable.length === 0) {
+          event.preventDefault()
+          dialog.focus()
+          return
+        }
+        const first = focusable[0]
+        const last = focusable[focusable.length - 1]
+        const active = document.activeElement
+        if (event.shiftKey) {
+          if (active === first || active === dialog || !dialog.contains(active)) {
+            event.preventDefault()
+            last.focus()
+          }
+        } else if (active === last || !dialog.contains(active)) {
+          event.preventDefault()
+          first.focus()
+        }
+      }
+    }
+
+    window.addEventListener("keydown", handleKeyDown)
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown)
+      opener?.focus()
+    }
+  }, [isSuggestOpen])
 
   const closePreview = () => {
     if (isConfirming) return
@@ -482,6 +543,7 @@ export default function ItineraryPlanner({ tripId }: { tripId?: number } = {}) {
           )
           return {
             id: `day-${day.dayNumber}`,
+            backendDayId: day.id,
             dayNumber: day.dayNumber,
             date: day.date,
             summary: day.summary ?? "",
@@ -511,6 +573,7 @@ export default function ItineraryPlanner({ tripId }: { tripId?: number } = {}) {
                 estimatedCostVnd: Number(activity.estimatedCost ?? 0),
                 note: activity.description ?? undefined,
                 isVerified: activity.isVerified ?? previewActivity?.verified,
+                isEstimated: true,
               }
             }),
           }
@@ -569,6 +632,92 @@ export default function ItineraryPlanner({ tripId }: { tripId?: number } = {}) {
     const targetDay = days.find((d) => d.id === dayId)
     const firstWithCoords = targetDay?.activities.find(hasCoordinates)
     setActiveActivityId(firstWithCoords?.id ?? targetDay?.activities[0]?.id ?? null)
+  }
+
+  const openSuggestDrawer = () => {
+    setSuggestStatus("idle")
+    setSuggestError(null)
+    setSuggestions([])
+    setAddedSuggestionKeys([])
+    setIsSuggestOpen(true)
+  }
+
+  const closeSuggestDrawer = () => {
+    if (isSuggestingRef.current) return
+    setIsSuggestOpen(false)
+  }
+
+  const handleFetchSuggestions = async () => {
+    if (tripId === undefined || !currentDay?.backendDayId || isSuggestingRef.current) return
+    isSuggestingRef.current = true
+    setSuggestStatus("loading")
+    setSuggestError(null)
+    try {
+      const results = await itineraryApi.suggestActivities(tripId, currentDay.backendDayId, {
+        period: suggestPeriod || null,
+        notes: suggestNotes.trim() ? suggestNotes.trim() : null,
+      })
+      setSuggestions(results)
+      setAddedSuggestionKeys([])
+      setSuggestStatus("loaded")
+    } catch (error: unknown) {
+      setSuggestError(resolveAiError(error))
+      setSuggestStatus("error")
+    } finally {
+      isSuggestingRef.current = false
+    }
+  }
+
+  const suggestionKey = (suggestion: ActivitySuggestion, index: number) =>
+    `${index}|${suggestion.startTime}|${suggestion.title}`
+
+  const handleAddSuggestion = (suggestion: ActivitySuggestion, index: number) => {
+    if (!currentDay) return
+    const key = suggestionKey(suggestion, index)
+    if (addedSuggestionKeys.includes(key)) return
+
+    const rawLat = toFiniteCoord(suggestion.latitude)
+    const rawLng = toFiniteCoord(suggestion.longitude)
+    const hasValidCoords = rawLat !== null && rawLng !== null
+    const seq = nextSuggestedIdRef.current
+    nextSuggestedIdRef.current += 1
+    const newItem: ActivityItem = {
+      id: `suggested-${seq}-${index}`,
+      period: periodFromTime(suggestion.startTime),
+      time: formatTimeLabel(suggestion.startTime),
+      duration: t("itineraryPlanner.activityDuration", {
+        minutes: Math.max(
+          0,
+          parseTimeToMinutes(suggestion.endTime) - parseTimeToMinutes(suggestion.startTime)
+        ),
+      }),
+      title: suggestion.title,
+      location: suggestion.location?.trim() || suggestion.title,
+      lat: hasValidCoords ? rawLat : null,
+      lng: hasValidCoords ? rawLng : null,
+      estimatedCostVnd: Number(suggestion.estimatedCost ?? 0),
+      note: suggestion.description ?? suggestion.notes ?? undefined,
+      isVerified: suggestion.verified,
+      isEstimated: suggestion.isEstimated,
+    }
+
+    setDays((prevDays) =>
+      prevDays.map((day) => {
+        if (day.id !== currentDay.id) return day
+        const nextActivities = [...day.activities, newItem].sort(
+          (a, b) => parseTimeToMinutes(a.time) - parseTimeToMinutes(b.time)
+        )
+        return { ...day, activities: nextActivities }
+      })
+    )
+    setActiveActivityId(newItem.id)
+    setAddedSuggestionKeys((prev) => [...prev, key])
+    setSuccessMessage(
+      t("itineraryPlanner.suggestions.addedNotice", {
+        title: suggestion.title,
+        number: currentDay.dayNumber,
+      })
+    )
   }
 
   const handleSelectFromMap = (id: string) => {
@@ -840,7 +989,7 @@ export default function ItineraryPlanner({ tripId }: { tripId?: number } = {}) {
                 mobileView === "map" ? "hidden lg:flex" : "flex"
               )}
             >
-              <div className="flex items-center justify-between gap-2 rounded-xl border border-border bg-secondary/40 px-4 py-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-secondary/40 px-4 py-2.5">
                 <div>
                   <p className="font-heading text-sm font-semibold text-foreground">
                     {t("itineraryPlanner.daySummaryHeading", { number: currentDay.dayNumber })}
@@ -853,7 +1002,22 @@ export default function ItineraryPlanner({ tripId }: { tripId?: number } = {}) {
                     })}
                   </p>
                 </div>
-                <Badge variant="secondary">{t("common.estimatedBadge")}</Badge>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge variant="secondary">{t("common.estimatedBadge")}</Badge>
+                  {tripId !== undefined && currentDay.backendDayId !== undefined && (
+                    <Button
+                      ref={suggestButtonRef}
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={openSuggestDrawer}
+                      className="min-h-[44px]"
+                    >
+                      <Sparkles aria-hidden="true" className="size-4" />
+                      {t("itineraryPlanner.suggestions.buttonLabel")}
+                    </Button>
+                  )}
+                </div>
               </div>
 
               {currentDay.activities.length === 0 ? (
@@ -957,6 +1121,11 @@ export default function ItineraryPlanner({ tripId }: { tripId?: number } = {}) {
                                       )
                                     : formatFreeCost(itineraryCurrency, locale, t)}
                                 </span>
+                                {activity.isEstimated ? (
+                                  <Badge variant="secondary" className="text-[11px]">
+                                    {t("common.estimatedBadge")}
+                                  </Badge>
+                                ) : null}
                                 {!hasCoord ? (
                                   <Badge variant="outline" className="text-[11px]">
                                     {t("itineraryPlanner.missingCoordsBadge")}
@@ -1192,6 +1361,7 @@ export default function ItineraryPlanner({ tripId }: { tripId?: number } = {}) {
                                     )
                                   : formatFreeCost(preview.currency, locale, t)}
                               </span>
+                              <Badge variant="secondary">{t("common.estimatedBadge")}</Badge>
                               <Badge
                                 variant={activity.verified ? "secondary" : "outline"}
                                 className="gap-1"
@@ -1244,6 +1414,269 @@ export default function ItineraryPlanner({ tripId }: { tripId?: number } = {}) {
                   ? t("itineraryPlanner.preview.confirmingButton")
                   : t("itineraryPlanner.preview.confirmButton")}
               </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {isSuggestOpen && currentDay && (
+        <div className="fixed inset-0 z-50 flex items-center justify-end bg-foreground/40 backdrop-blur-sm">
+          <div
+            ref={suggestDialogRef}
+            tabIndex={-1}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="suggest-activities-title"
+            className="flex h-full w-full max-w-lg flex-col overflow-hidden border-l border-border bg-card shadow-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-border p-5">
+              <div>
+                <h2 id="suggest-activities-title" className="font-heading text-xl font-semibold">
+                  {t("itineraryPlanner.suggestions.drawerTitle", { number: currentDay.dayNumber })}
+                </h2>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  {t("itineraryPlanner.suggestions.drawerDescription")}
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                className="min-h-[44px] min-w-[44px]"
+                aria-label={t("itineraryPlanner.suggestions.closeLabel")}
+                onClick={closeSuggestDrawer}
+                disabled={suggestStatus === "loading"}
+              >
+                <X aria-hidden="true" className="size-4" />
+              </Button>
+            </div>
+
+            <div className="flex flex-1 flex-col gap-4 overflow-y-auto p-5">
+              <div className="flex flex-col gap-3 rounded-2xl border border-border bg-secondary/25 p-4">
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor="suggest-period-select" className="text-sm font-medium">
+                    {t("itineraryPlanner.suggestions.periodLabel")}
+                  </label>
+                  <select
+                    id="suggest-period-select"
+                    value={suggestPeriod}
+                    onChange={(event) =>
+                      setSuggestPeriod(event.target.value as SuggestionPeriod | "")
+                    }
+                    disabled={suggestStatus === "loading"}
+                    className="min-h-[44px] rounded-xl border border-input bg-background px-3 text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                  >
+                    <option value="">{t("itineraryPlanner.suggestions.periods.all")}</option>
+                    <option value="MORNING">
+                      {t("itineraryPlanner.suggestions.periods.MORNING")}
+                    </option>
+                    <option value="NOON">{t("itineraryPlanner.suggestions.periods.NOON")}</option>
+                    <option value="AFTERNOON">
+                      {t("itineraryPlanner.suggestions.periods.AFTERNOON")}
+                    </option>
+                    <option value="EVENING">
+                      {t("itineraryPlanner.suggestions.periods.EVENING")}
+                    </option>
+                  </select>
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor="suggest-notes-input" className="text-sm font-medium">
+                    {t("itineraryPlanner.suggestions.notesLabel")}
+                  </label>
+                  <Input
+                    id="suggest-notes-input"
+                    value={suggestNotes}
+                    onChange={(event) => setSuggestNotes(event.target.value)}
+                    placeholder={t("itineraryPlanner.suggestions.notesPlaceholder")}
+                    maxLength={1000}
+                    disabled={suggestStatus === "loading"}
+                    className="min-h-[44px]"
+                  />
+                </div>
+
+                <Button
+                  type="button"
+                  onClick={handleFetchSuggestions}
+                  disabled={suggestStatus === "loading"}
+                  className="min-h-[44px]"
+                >
+                  {suggestStatus === "loading" ? (
+                    <RotateCw
+                      aria-hidden="true"
+                      className="motion-safe:animate-spin motion-reduce:animate-none"
+                    />
+                  ) : (
+                    <Sparkles aria-hidden="true" />
+                  )}
+                  {suggestStatus === "loading"
+                    ? t("itineraryPlanner.suggestions.loadingButton")
+                    : t("itineraryPlanner.suggestions.submitButton")}
+                </Button>
+              </div>
+
+              {suggestStatus === "loading" && (
+                <div role="status" aria-live="polite" className="flex flex-col gap-3">
+                  <p className="text-sm text-muted-foreground">
+                    {t("itineraryPlanner.suggestions.loadingDescription")}
+                  </p>
+                  {Array.from({ length: 3 }).map((_, index) => (
+                    <div
+                      key={index}
+                      aria-hidden="true"
+                      className="flex flex-col gap-2 rounded-2xl border border-border p-4 motion-safe:animate-pulse motion-reduce:animate-none"
+                    >
+                      <div className="h-4 w-1/3 rounded-md bg-muted" />
+                      <div className="h-5 w-2/3 rounded-md bg-muted" />
+                      <div className="h-4 w-1/2 rounded-md bg-muted" />
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {suggestStatus === "error" && suggestError && (
+                <div
+                  role="alert"
+                  className="flex flex-col items-start gap-2 rounded-2xl border border-destructive/40 bg-destructive/10 p-4 text-destructive"
+                >
+                  <div className="flex items-center gap-2">
+                    <AlertTriangle aria-hidden="true" className="size-4 shrink-0" />
+                    <p className="font-medium">
+                      {suggestError.kind === "unavailable"
+                        ? t("itineraryPlanner.suggestions.errors.unavailableTitle")
+                        : suggestError.kind === "invalidSchema"
+                          ? t("itineraryPlanner.suggestions.errors.invalidSchemaTitle")
+                          : t("itineraryPlanner.suggestions.errors.genericTitle")}
+                    </p>
+                  </div>
+                  <p className="text-sm text-foreground">
+                    {suggestError.kind === "unavailable"
+                      ? t("itineraryPlanner.suggestions.errors.unavailableDescription")
+                      : suggestError.kind === "invalidSchema"
+                        ? t("itineraryPlanner.suggestions.errors.invalidSchemaDescription")
+                        : t("itineraryPlanner.suggestions.errors.genericDescription")}
+                  </p>
+                  <p className="text-xs tabular-nums">
+                    {t("itineraryPlanner.errors.errorCode", { code: suggestError.code })}
+                  </p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="min-h-[44px]"
+                    onClick={handleFetchSuggestions}
+                  >
+                    <RotateCw aria-hidden="true" />
+                    {t("common.retry")}
+                  </Button>
+                </div>
+              )}
+
+              {suggestStatus === "loaded" && suggestions.length === 0 && (
+                <div className="flex flex-col items-center gap-2 rounded-2xl border border-dashed border-border p-6 text-center">
+                  <Sparkles aria-hidden="true" className="size-6 text-primary" />
+                  <p className="font-medium">{t("itineraryPlanner.suggestions.emptyTitle")}</p>
+                  <p className="text-sm text-muted-foreground">
+                    {t("itineraryPlanner.suggestions.emptyDescription")}
+                  </p>
+                </div>
+              )}
+
+              {suggestStatus === "loaded" && suggestions.length > 0 && (
+                <ul className="flex flex-col gap-3">
+                  {suggestions.map((suggestion, index) => {
+                    const key = suggestionKey(suggestion, index)
+                    const isAdded = addedSuggestionKeys.includes(key)
+                    return (
+                      <li
+                        key={key}
+                        className="flex flex-col gap-2.5 rounded-2xl border border-border bg-background/70 p-4"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <h3 className="font-heading text-base font-semibold">
+                            {suggestion.title}
+                          </h3>
+                          <span className="text-xs text-muted-foreground tabular-nums">
+                            {t(`itineraryPlanner.periods.${periodFromTime(suggestion.startTime)}`)} ·{" "}
+                            {formatTimeLabel(suggestion.startTime)}–
+                            {formatTimeLabel(suggestion.endTime)}
+                          </span>
+                        </div>
+
+                        {suggestion.description && (
+                          <p className="text-sm text-muted-foreground">{suggestion.description}</p>
+                        )}
+
+                        {suggestion.location && (
+                          <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
+                            <MapPin aria-hidden="true" className="size-3.5 shrink-0 text-primary" />
+                            <span className="truncate">{suggestion.location}</span>
+                          </p>
+                        )}
+
+                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                          <span className="font-medium tabular-nums">
+                            {Number(suggestion.estimatedCost) > 0
+                              ? formatCurrency(
+                                  Number(suggestion.estimatedCost),
+                                  itineraryCurrency,
+                                  locale
+                                )
+                              : formatFreeCost(itineraryCurrency, locale, t)}
+                          </span>
+                          {suggestion.isEstimated && (
+                            <Badge variant="secondary">{t("common.estimatedBadge")}</Badge>
+                          )}
+                          <Badge
+                            variant={suggestion.verified ? "secondary" : "outline"}
+                            className="gap-1"
+                          >
+                            {suggestion.verified ? (
+                              <BadgeCheck aria-hidden="true" className="size-3.5" />
+                            ) : (
+                              <BadgeX aria-hidden="true" className="size-3.5" />
+                            )}
+                            {suggestion.verified
+                              ? t("itineraryPlanner.preview.placeVerified")
+                              : t("itineraryPlanner.preview.placeUnverified")}
+                          </Badge>
+                          {suggestion.timeConflict && (
+                            <Badge variant="outline" className="gap-1 text-destructive">
+                              <AlertTriangle aria-hidden="true" className="size-3.5" />
+                              {t("itineraryPlanner.suggestions.timeConflictBadge")}
+                            </Badge>
+                          )}
+                          {suggestion.exceedsRemainingBudget && (
+                            <Badge variant="outline" className="gap-1">
+                              <AlertTriangle aria-hidden="true" className="size-3.5" />
+                              {t("itineraryPlanner.suggestions.exceedsBudgetBadge")}
+                            </Badge>
+                          )}
+                        </div>
+
+                        <div className="pt-1">
+                          <Button
+                            type="button"
+                            variant={isAdded ? "secondary" : "default"}
+                            size="sm"
+                            disabled={isAdded}
+                            onClick={() => handleAddSuggestion(suggestion, index)}
+                            className="min-h-[44px]"
+                          >
+                            {isAdded ? (
+                              <CheckCircle2 aria-hidden="true" className="size-4" />
+                            ) : (
+                              <Plus aria-hidden="true" className="size-4" />
+                            )}
+                            {isAdded
+                              ? t("itineraryPlanner.suggestions.addedButton")
+                              : t("itineraryPlanner.suggestions.addButton")}
+                          </Button>
+                        </div>
+                      </li>
+                    )
+                  })}
+                </ul>
+              )}
             </div>
           </div>
         </div>

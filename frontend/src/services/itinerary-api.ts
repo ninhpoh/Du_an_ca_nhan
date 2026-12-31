@@ -81,6 +81,29 @@ export interface ConfirmedItinerary {
   days: ConfirmedItineraryDay[]
 }
 
+export type SuggestionPeriod = "MORNING" | "NOON" | "AFTERNOON" | "EVENING"
+
+export interface SuggestActivitiesPayload {
+  period?: SuggestionPeriod | null
+  notes?: string | null
+}
+
+export interface ActivitySuggestion {
+  title: string
+  description: string | null
+  location: string | null
+  latitude: number | null
+  longitude: number | null
+  startTime: string
+  endTime: string
+  estimatedCost: number
+  isEstimated: boolean
+  verified: boolean
+  timeConflict: boolean
+  exceedsRemainingBudget: boolean
+  notes: string | null
+}
+
 const AI_REQUEST_TIMEOUT_MS = 60_000
 
 export const itineraryApi = {
@@ -101,6 +124,17 @@ export const itineraryApi = {
     return apiClient.post<ConfirmedItinerary>(
       `/api/trips/${tripId}/itinerary/confirm`,
       { itinerary },
+      { timeoutMs: AI_REQUEST_TIMEOUT_MS }
+    )
+  },
+  suggestActivities(
+    tripId: number,
+    dayId: number,
+    payload: SuggestActivitiesPayload = {}
+  ): Promise<ActivitySuggestion[]> {
+    return apiClient.post<ActivitySuggestion[]>(
+      `/api/trips/${tripId}/itinerary/days/${dayId}/suggest-activities`,
+      payload,
       { timeoutMs: AI_REQUEST_TIMEOUT_MS }
     )
   },
