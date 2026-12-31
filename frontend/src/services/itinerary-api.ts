@@ -130,6 +130,17 @@ export interface ActivitySuggestion {
   notes: string | null
 }
 
+export interface ActivityUpsertPayload {
+  title: string
+  description?: string | null
+  location?: string | null
+  placeId?: number | null
+  startTime: string
+  endTime: string
+  estimatedCost: number
+  notes?: string | null
+}
+
 const AI_REQUEST_TIMEOUT_MS = 60_000
 
 export const itineraryApi = {
@@ -165,6 +176,41 @@ export const itineraryApi = {
       `/api/trips/${tripId}/itinerary/days/${dayId}/suggest-activities`,
       payload,
       { timeoutMs: AI_REQUEST_TIMEOUT_MS }
+    )
+  },
+  addActivity(
+    tripId: number,
+    dayId: number,
+    payload: ActivityUpsertPayload
+  ): Promise<ItineraryResponse> {
+    return apiClient.post<ItineraryResponse>(
+      `/api/trips/${tripId}/itinerary/days/${dayId}/activities`,
+      payload
+    )
+  },
+  updateActivity(
+    tripId: number,
+    activityId: number,
+    payload: ActivityUpsertPayload
+  ): Promise<ItineraryResponse> {
+    return apiClient.put<ItineraryResponse>(
+      `/api/trips/${tripId}/itinerary/activities/${activityId}`,
+      payload
+    )
+  },
+  deleteActivity(tripId: number, activityId: number): Promise<ItineraryResponse> {
+    return apiClient.delete<ItineraryResponse>(
+      `/api/trips/${tripId}/itinerary/activities/${activityId}`
+    )
+  },
+  reorderActivities(
+    tripId: number,
+    dayId: number,
+    orderedActivityIds: number[]
+  ): Promise<ItineraryResponse> {
+    return apiClient.patch<ItineraryResponse>(
+      `/api/trips/${tripId}/itinerary/days/${dayId}/activities/reorder`,
+      { orderedActivityIds }
     )
   },
 }

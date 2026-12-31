@@ -7,8 +7,11 @@ import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -18,16 +21,20 @@ import com.backend.common.exception.ApiErrorResponse;
 import com.backend.common.exception.ForbiddenException;
 import com.backend.common.exception.GlobalExceptionHandler;
 import com.backend.common.exception.ResourceNotFoundException;
+import com.backend.common.exception.ScheduleConflictException;
 import com.backend.config.SecurityConfig;
 import com.backend.itinerary.dto.ActivitySuggestionDto;
+import com.backend.itinerary.dto.ActivityUpsertRequest;
 import com.backend.itinerary.dto.ConfirmItineraryRequest;
 import com.backend.itinerary.dto.GenerateItineraryRequest;
 import com.backend.itinerary.dto.ItineraryPreviewDto;
 import com.backend.itinerary.dto.ItineraryResponseDto;
+import com.backend.itinerary.dto.ReorderActivitiesRequest;
 import com.backend.itinerary.dto.SuggestActivitiesRequest;
 import com.backend.itinerary.service.ActivityRecommendationService;
 import com.backend.itinerary.service.ItineraryGenerationService;
 import com.backend.itinerary.service.ItineraryQueryService;
+import com.backend.itinerary.service.ManualActivityService;
 import com.backend.security.JwtAuthenticationFilter;
 import com.backend.security.JwtService;
 import java.math.BigDecimal;
@@ -92,6 +99,9 @@ class ItineraryControllerTest {
 
     @MockitoBean
     private ItineraryQueryService itineraryQueryService;
+
+    @MockitoBean
+    private ManualActivityService manualActivityService;
 
     @MockitoBean
     private ActivityRecommendationService activityRecommendationService;
@@ -635,5 +645,191 @@ class ItineraryControllerTest {
                         .header("Authorization", "Bearer " + token))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("ERR-002"));
+    }
+
+    @Test
+    void shouldReturn201WhenAddingActivity() throws Exception {
+        String token = jwtService.generateAccessToken(42L, "traveler@example.com");
+        when(manualActivityService.addActivity(
+                eq(100L), eq(501L), eq(42L), any(ActivityUpsertRequest.class)
+        )).thenReturn(responseDto());
+
+        mockMvc.perform(post("/api/trips/100/itinerary/days/501/activities")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "title": "Ăn sáng mì Quảng",
+                                  "location": "Quán Mì Quảng Bà Mua",
+                                  "startTime": "08:00:00",
+                                  "endTime": "09:00:00",
+                                  "estimatedCost": 120000
+                                }
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.itineraryId").value(500))
+                .andExpect(jsonPath("$.days[0].activities[0].title").value("Ăn sáng mì Quảng"));
+    }
+
+    @Test
+    void shouldReturn400Err001WhenAddingActivityWithBlankTitle() throws Exception {
+        String token = jwtService.generateAccessToken(42L, "traveler@example.com");
+
+        mockMvc.perform(post("/api/trips/100/itinerary/days/501/activities")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "title": "   ",
+                                  "startTime": "08:00:00",
+                                  "endTime": "09:00:00"
+                                }
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("ERR-001"))
+                .andExpect(jsonPath("$.details[0].field").value("title"));
+
+        verify(manualActivityService, never()).addActivity(any(), any(), any(), any());
+    }
+
+    @Test
+    void shouldReturn409Err009WhenAddingOverlappingActivity() throws Exception {
+        String token = jwtService.generateAccessToken(42L, "traveler@example.com");
+        when(manualActivityService.addActivity(
+                eq(100L), eq(501L), eq(42L), any(ActivityUpsertRequest.class)
+        )).thenThrow(new ScheduleConflictException("startTime", "BR-006: Thời gian hoạt động bị trùng lặp"));
+
+        mockMvc.perform(post("/api/trips/100/itinerary/days/501/activities")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "title": "Trùng giờ",
+                                  "startTime": "08:30:00",
+                                  "endTime": "09:30:00"
+                                }
+                                """))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ERR-009"));
+    }
+
+    @Test
+    void shouldReturn401Err004WhenAddingActivityWithoutToken() throws Exception {
+        mockMvc.perform(post("/api/trips/100/itinerary/days/501/activities")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("ERR-004"));
+
+        verify(manualActivityService, never()).addActivity(any(), any(), any(), any());
+    }
+
+    @Test
+    void shouldReturn403Err003WhenNonOwnerAddsActivity() throws Exception {
+        String token = jwtService.generateAccessToken(42L, "traveler@example.com");
+        when(manualActivityService.addActivity(
+                eq(100L), eq(501L), eq(42L), any(ActivityUpsertRequest.class)
+        )).thenThrow(new ForbiddenException("Bạn không có quyền chỉnh sửa lịch trình"));
+
+        mockMvc.perform(post("/api/trips/100/itinerary/days/501/activities")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "title": "Hoạt động",
+                                  "startTime": "08:00:00",
+                                  "endTime": "09:00:00"
+                                }
+                                """))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("ERR-003"));
+    }
+
+    @Test
+    void shouldReturn200WhenUpdatingActivity() throws Exception {
+        String token = jwtService.generateAccessToken(42L, "traveler@example.com");
+        when(manualActivityService.updateActivity(
+                eq(100L), eq(601L), eq(42L), any(ActivityUpsertRequest.class)
+        )).thenReturn(responseDto());
+
+        mockMvc.perform(put("/api/trips/100/itinerary/activities/601")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "title": "Ăn sáng mới",
+                                  "startTime": "08:15:00",
+                                  "endTime": "09:15:00",
+                                  "estimatedCost": 130000
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.itineraryId").value(500));
+    }
+
+    @Test
+    void shouldReturn409Err009WhenUpdatingActivityCausesConflict() throws Exception {
+        String token = jwtService.generateAccessToken(42L, "traveler@example.com");
+        when(manualActivityService.updateActivity(
+                eq(100L), eq(601L), eq(42L), any(ActivityUpsertRequest.class)
+        )).thenThrow(new ScheduleConflictException("startTime", "BR-006: Trùng giờ"));
+
+        mockMvc.perform(put("/api/trips/100/itinerary/activities/601")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "title": "Trùng giờ",
+                                  "startTime": "10:00:00",
+                                  "endTime": "11:00:00"
+                                }
+                                """))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ERR-009"));
+    }
+
+    @Test
+    void shouldReturn200WhenDeletingActivity() throws Exception {
+        String token = jwtService.generateAccessToken(42L, "traveler@example.com");
+        when(manualActivityService.deleteActivity(100L, 601L, 42L)).thenReturn(responseDto());
+
+        mockMvc.perform(delete("/api/trips/100/itinerary/activities/601")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.itineraryId").value(500));
+    }
+
+    @Test
+    void shouldReturn200WhenReorderingActivities() throws Exception {
+        String token = jwtService.generateAccessToken(42L, "traveler@example.com");
+        when(manualActivityService.reorderActivities(
+                eq(100L), eq(501L), eq(42L), any(ReorderActivitiesRequest.class)
+        )).thenReturn(responseDto());
+
+        mockMvc.perform(patch("/api/trips/100/itinerary/days/501/activities/reorder")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                { "orderedActivityIds": [602, 601] }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.itineraryId").value(500));
+    }
+
+    @Test
+    void shouldReturn400Err001WhenReorderingWithEmptyList() throws Exception {
+        String token = jwtService.generateAccessToken(42L, "traveler@example.com");
+
+        mockMvc.perform(patch("/api/trips/100/itinerary/days/501/activities/reorder")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                { "orderedActivityIds": [] }
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("ERR-001"))
+                .andExpect(jsonPath("$.details[0].field").value("orderedActivityIds"));
+
+        verify(manualActivityService, never()).reorderActivities(any(), any(), any(), any());
     }
 }

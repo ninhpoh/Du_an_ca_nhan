@@ -207,7 +207,7 @@ Plan FR-041 đã được duyệt. Dùng skill executing-plans triển khai từ
 Xong dùng verification-before-completion chạy .\gradlew.bat test (backend/) và npm run lint; npm run typecheck; npm run build (frontend/), báo cáo git diff --stat.
 ```
 
-### 4.6. `FR-042` — View Map
+### 4.6. `FR-042` — View Map ****
 ```text
 Đọc AGENTS.md (mục 9), DESIGN.md, Spec docs/superpowers/specs/2026-12-28-fr-042-view-map-design.md và Plan docs/superpowers/plans/2026-12-28-fr-042-view-map.md.
 Plan FR-042 đã được duyệt. Dùng skill executing-plans triển khai từng Task theo đúng TDD:
@@ -215,7 +215,7 @@ Plan FR-042 đã được duyệt. Dùng skill executing-plans triển khai từ
 Xong dùng verification-before-completion chạy npm run lint; npm run typecheck; npm run build trong frontend/, báo cáo git diff --stat.
 ```
 
-### 4.7. `FR-043` — Manual Edit Activity
+### 4.7. `FR-043` — Manual Edit Activity ****
 ```text
 Đọc AGENTS.md (mục 5, 8), Spec docs/superpowers/specs/2026-12-28-fr-043-manual-edit-activity-design.md và Plan docs/superpowers/plans/2026-12-28-fr-043-manual-edit-activity.md.
 Plan FR-043 đã được duyệt. Dùng skill executing-plans triển khai từng Task theo đúng TDD:

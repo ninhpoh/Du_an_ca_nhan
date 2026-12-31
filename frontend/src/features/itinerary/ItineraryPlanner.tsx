@@ -1,17 +1,28 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import {
+  DndContext,
+  type DragEndEvent,
+  KeyboardSensor,
+  PointerSensor,
+  closestCenter,
+  useSensor,
+  useSensors,
+} from "@dnd-kit/core"
+import {
+  SortableContext,
+  arrayMove,
+  sortableKeyboardCoordinates,
+  verticalListSortingStrategy,
+} from "@dnd-kit/sortable"
+import {
   AlertTriangle,
   BadgeCheck,
   BadgeX,
   CalendarDays,
   CheckCircle2,
-  Clock,
   List,
   Map as MapIcon,
   MapPin,
-  MapPinOff,
-  MoveDown,
-  MoveUp,
   Plus,
   RotateCw,
   SearchX,
@@ -25,14 +36,20 @@ import MapView, { type MapPoint } from "@/components/map/MapView"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import ActivityFormDialog from "@/features/itinerary/ActivityFormDialog"
+import SortableActivityCard from "@/features/itinerary/SortableActivityCard"
 import type { Locale, TranslationKey, TranslationParams } from "@/i18n/types"
 import { useI18n } from "@/i18n/useI18n"
+import { extractUserNotes, type ActivityFormValues } from "@/lib/activity-form-utils"
 import { formatCurrencyVND, formatDate } from "@/lib/formatters"
+import { buildDayMapPoints, isValidCoordinatePair } from "@/lib/map-utils"
 import { cn } from "@/lib/utils"
 import { ApiError } from "@/services/api-client"
 import {
   itineraryApi,
   type ActivitySuggestion,
+  type ActivityUpsertPayload,
+  type ConfirmedItinerary,
   type ConfirmedItineraryDay,
   type ItineraryPayload,
   type ItineraryPreview,
@@ -44,8 +61,11 @@ type DayPeriod = "morning" | "noon" | "afternoon" | "evening"
 
 interface ActivityItem {
   id: string
+  backendActivityId?: number
+  placeId?: number | null
   period: DayPeriod
   time: string
+  endTime: string
   duration: string
   title: string
   location: string
@@ -53,6 +73,7 @@ interface ActivityItem {
   lng: number | null
   estimatedCostVnd: number
   note?: string
+  rawNotes?: string
   isVerified?: boolean
   isEstimated?: boolean
 }
@@ -77,6 +98,7 @@ const INITIAL_DAYS: ItineraryDay[] = [
         id: "d1-a1",
         period: "morning",
         time: "08:00",
+        endTime: "09:00",
         duration: "60 phút",
         title: "Ăn sáng mì Quảng & cà phê",
         location: "Quán Mì Quảng Bà Mua, Hải Châu",
@@ -89,6 +111,7 @@ const INITIAL_DAYS: ItineraryDay[] = [
         id: "d1-a2",
         period: "morning",
         time: "09:30",
+        endTime: "11:00",
         duration: "90 phút",
         title: "Tham quan Bảo tàng Điêu khắc Chăm",
         location: "Số 02 Đường 2/9, Hải Châu",
@@ -100,6 +123,7 @@ const INITIAL_DAYS: ItineraryDay[] = [
         id: "d1-a3",
         period: "noon",
         time: "12:00",
+        endTime: "13:30",
         duration: "90 phút",
         title: "Nhận phòng & nghỉ ngơi tự do",
         location: "Khách sạn khu vực trung tâm (chưa chốt địa chỉ)",
@@ -112,6 +136,7 @@ const INITIAL_DAYS: ItineraryDay[] = [
         id: "d1-a4",
         period: "afternoon",
         time: "16:00",
+        endTime: "18:00",
         duration: "120 phút",
         title: "Dạo biển Mỹ Khê",
         location: "Bãi biển Mỹ Khê, Sơn Trà",
@@ -123,6 +148,7 @@ const INITIAL_DAYS: ItineraryDay[] = [
         id: "d1-a5",
         period: "evening",
         time: "19:30",
+        endTime: "21:00",
         duration: "90 phút",
         title: "Ngắm Cầu Rồng & ăn tối ven sông Hàn",
         location: "Cầu Rồng, Trần Hưng Đạo",
@@ -142,6 +168,7 @@ const INITIAL_DAYS: ItineraryDay[] = [
         id: "d2-a1",
         period: "morning",
         time: "08:00",
+        endTime: "10:30",
         duration: "150 phút",
         title: "Viếng Chùa Linh Ứng Bãi Bụt",
         location: "Bán đảo Sơn Trà, Đà Nẵng",
@@ -153,6 +180,7 @@ const INITIAL_DAYS: ItineraryDay[] = [
         id: "d2-a2",
         period: "afternoon",
         time: "14:30",
+        endTime: "17:00",
         duration: "150 phút",
         title: "Khám phá danh thắng Ngũ Hành Sơn",
         location: "81 Huyền Trân Công Chúa, Ngũ Hành Sơn",
@@ -164,6 +192,7 @@ const INITIAL_DAYS: ItineraryDay[] = [
         id: "d2-a3",
         period: "evening",
         time: "19:00",
+        endTime: "20:30",
         duration: "90 phút",
         title: "Chợ đêm Helio",
         location: "Đường 2/9, Hải Châu",
@@ -183,6 +212,7 @@ const INITIAL_DAYS: ItineraryDay[] = [
         id: "d3-a1",
         period: "morning",
         time: "09:00",
+        endTime: "11:00",
         duration: "120 phút",
         title: "Mua quà lưu niệm & đóng gói hành lý",
         location: "Chưa xác định địa điểm cụ thể",
@@ -232,12 +262,7 @@ function toFiniteCoord(value: number | null | undefined): number | null {
 }
 
 function hasCoordinates(activity: ActivityItem): boolean {
-  return (
-    typeof activity.lat === "number" &&
-    typeof activity.lng === "number" &&
-    Number.isFinite(activity.lat) &&
-    Number.isFinite(activity.lng)
-  )
+  return isValidCoordinatePair(activity.lat, activity.lng)
 }
 
 type AiErrorKind = "unavailable" | "invalidSchema" | "generic"
@@ -379,8 +404,11 @@ function mapApiDaysToViewDays(
 
           return {
             id: `activity-${activity.id}`,
+            backendActivityId: activity.id,
+            placeId: activity.placeId ?? null,
             period: periodFromTime(activity.startTime),
             time: formatTimeLabel(activity.startTime),
+            endTime: formatTimeLabel(activity.endTime),
             duration: t("itineraryPlanner.activityDuration", {
               minutes: Math.max(
                 0,
@@ -393,6 +421,7 @@ function mapApiDaysToViewDays(
             lng: hasValidCoords ? rawLng : null,
             estimatedCostVnd: Number(activity.estimatedCost ?? 0),
             note: activity.description ?? undefined,
+            rawNotes: activity.notes ?? undefined,
             isVerified: activity.isVerified ?? previewActivity?.verified,
             isEstimated: activity.isEstimated ?? true,
           }
@@ -446,6 +475,114 @@ export default function ItineraryPlanner({ tripId }: { tripId?: number } = {}) {
   const suggestButtonRef = useRef<HTMLButtonElement | null>(null)
   const isSuggestingRef = useRef(false)
   const nextSuggestedIdRef = useRef(1)
+  const [activityFormState, setActivityFormState] = useState<
+    { mode: "create" } | { mode: "edit"; activity: ActivityItem } | null
+  >(null)
+  const [deletingActivity, setDeletingActivity] = useState<ActivityItem | null>(null)
+  const [isDeleting, setIsDeleting] = useState(false)
+  const isDeletingRef = useRef(false)
+  const deleteDialogRef = useRef<HTMLDivElement>(null)
+  const deleteOpenerRef = useRef<HTMLElement | null>(null)
+  const [isReordering, setIsReordering] = useState(false)
+  const isReorderingRef = useRef(false)
+  const [actionError, setActionError] = useState<{ message: string; code: string } | null>(null)
+  const [reducedMotion, setReducedMotion] = useState(() => {
+    if (typeof window === "undefined" || !window.matchMedia) return false
+    return window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  })
+
+  const dndSensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
+  )
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !window.matchMedia) return
+    const mediaQuery = window.matchMedia("(prefers-reduced-motion: reduce)")
+    const handleChange = (event: MediaQueryListEvent) => setReducedMotion(event.matches)
+    mediaQuery.addEventListener("change", handleChange)
+    return () => mediaQuery.removeEventListener("change", handleChange)
+  }, [])
+
+  useEffect(() => {
+    isDeletingRef.current = isDeleting
+  }, [isDeleting])
+
+  useEffect(() => {
+    if (!deletingActivity) return
+    deleteOpenerRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null
+    deleteDialogRef.current?.focus()
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !isDeletingRef.current) {
+        setDeletingActivity(null)
+        return
+      }
+      if (event.key === "Tab") {
+        const dialog = deleteDialogRef.current
+        if (!dialog) return
+        const focusable = Array.from(dialog.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR))
+        if (focusable.length === 0) {
+          event.preventDefault()
+          dialog.focus()
+          return
+        }
+        const first = focusable[0]
+        const last = focusable[focusable.length - 1]
+        const active = document.activeElement
+        if (event.shiftKey) {
+          if (active === first || active === dialog || !dialog.contains(active)) {
+            event.preventDefault()
+            last.focus()
+          }
+        } else if (active === last || !dialog.contains(active)) {
+          event.preventDefault()
+          first.focus()
+        }
+      }
+    }
+
+    window.addEventListener("keydown", handleKeyDown)
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown)
+      deleteOpenerRef.current?.focus()
+    }
+  }, [deletingActivity])
+
+  const applyItineraryResponse = (
+    response: ConfirmedItinerary,
+    options?: {
+      previewDays?: ItineraryPreviewDay[]
+      keepDayNumber?: number
+      focusActivityId?: string | null
+    }
+  ) => {
+    const mappedDays = mapApiDaysToViewDays(response.days, t, options?.previewDays)
+    setDays(mappedDays)
+    setItineraryCurrency((response.currency || "VND").trim().toUpperCase())
+    setItineraryMeta({
+      currentVersion: response.currentVersion ?? response.versionNumber ?? null,
+      totalEstimatedCost: Number(response.totalEstimatedCost ?? 0),
+      budget:
+        response.budget === null || response.budget === undefined
+          ? null
+          : Number(response.budget),
+      budgetExceeded: Boolean(response.budgetExceeded),
+      isEstimated: response.isEstimated ?? true,
+    })
+    const targetDay =
+      (options?.keepDayNumber !== undefined
+        ? mappedDays.find((day) => day.dayNumber === options.keepDayNumber)
+        : undefined) ?? mappedDays[0]
+    setSelectedDayId(targetDay?.id ?? "")
+    if (options?.focusActivityId && targetDay?.activities.some((a) => a.id === options.focusActivityId)) {
+      setActiveActivityId(options.focusActivityId)
+    } else {
+      const firstWithCoords = targetDay?.activities.find(hasCoordinates)
+      setActiveActivityId(firstWithCoords?.id ?? targetDay?.activities[0]?.id ?? null)
+    }
+  }
 
   const hasItinerary = tripId !== undefined && days.length > 0
   const isPreviewOpen = preview !== null
@@ -732,20 +869,7 @@ export default function ItineraryPlanner({ tripId }: { tripId?: number } = {}) {
 
   const mapPoints: MapPoint[] = useMemo(() => {
     if (!currentDay) return []
-    let markerOrder = 0
-    return currentDay.activities.reduce<MapPoint[]>((acc, activity) => {
-      if (!hasCoordinates(activity)) return acc
-      markerOrder += 1
-      acc.push({
-        id: activity.id,
-        lat: activity.lat,
-        lng: activity.lng,
-        label: activity.location || activity.title,
-        subtitle: `${activity.time} · ${activity.title}`,
-        order: markerOrder,
-      })
-      return acc
-    }, [])
+    return buildDayMapPoints(currentDay.activities)
   }, [currentDay])
 
   const markerOrderByActivityId = useMemo(() => {
@@ -814,6 +938,7 @@ export default function ItineraryPlanner({ tripId }: { tripId?: number } = {}) {
       id: `suggested-${seq}-${index}`,
       period: periodFromTime(suggestion.startTime),
       time: formatTimeLabel(suggestion.startTime),
+      endTime: formatTimeLabel(suggestion.endTime),
       duration: t("itineraryPlanner.activityDuration", {
         minutes: Math.max(
           0,
@@ -862,23 +987,174 @@ export default function ItineraryPlanner({ tripId }: { tripId?: number } = {}) {
     setActiveActivityId(id)
     const cardEl = cardRefs.current[id]
     if (cardEl) {
-      cardEl.scrollIntoView({ behavior: "smooth", block: "nearest" })
+      const reducedMotion =
+        typeof window !== "undefined" &&
+        window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+      cardEl.scrollIntoView({
+        behavior: reducedMotion ? "auto" : "smooth",
+        block: "nearest",
+      })
     }
   }
 
-  const handleMoveActivity = (index: number, targetIndex: number) => {
-    if (!currentDay || targetIndex < 0 || targetIndex >= currentDay.activities.length) return
+  const handleReorder = async (fromIndex: number, toIndex: number) => {
+    if (
+      !currentDay ||
+      isReorderingRef.current ||
+      fromIndex === toIndex ||
+      fromIndex < 0 ||
+      toIndex < 0 ||
+      fromIndex >= currentDay.activities.length ||
+      toIndex >= currentDay.activities.length
+    ) {
+      return
+    }
 
+    const previousDays = days
+    const reorderedActivities = arrayMove(currentDay.activities, fromIndex, toIndex)
+    const canPersist =
+      tripId !== undefined &&
+      currentDay.backendDayId !== undefined &&
+      reorderedActivities.every((activity) => activity.backendActivityId !== undefined)
+
+    setActionError(null)
     setDays((prevDays) =>
-      prevDays.map((day) => {
-        if (day.id !== currentDay.id) return day
-        const nextActivities = [...day.activities]
-        const [moved] = nextActivities.splice(index, 1)
-        nextActivities.splice(targetIndex, 0, moved)
-        return { ...day, activities: nextActivities }
-      })
+      prevDays.map((day) =>
+        day.id === currentDay.id ? { ...day, activities: reorderedActivities } : day
+      )
     )
+
+    if (!canPersist || tripId === undefined || currentDay.backendDayId === undefined) {
+      return
+    }
+
+    const orderedIds = reorderedActivities.map((activity) => activity.backendActivityId as number)
+    isReorderingRef.current = true
+    setIsReordering(true)
+    try {
+      const updated = await itineraryApi.reorderActivities(
+        tripId,
+        currentDay.backendDayId,
+        orderedIds
+      )
+      applyItineraryResponse(updated, {
+        keepDayNumber: currentDay.dayNumber,
+        focusActivityId: activeActivityId,
+      })
+      setSuccessMessage(t("itineraryPlanner.manual.reorderSuccess"))
+    } catch (error: unknown) {
+      setDays(previousDays)
+      if (error instanceof ApiError) {
+        setActionError({
+          message: t("itineraryPlanner.manual.errors.reorderFailed"),
+          code: error.code,
+        })
+      } else {
+        setActionError({
+          message: t("itineraryPlanner.manual.errors.reorderFailed"),
+          code: "ERR-UNKNOWN",
+        })
+      }
+    } finally {
+      isReorderingRef.current = false
+      setIsReordering(false)
+    }
   }
+
+  const handleDragEnd = (event: DragEndEvent) => {
+    if (!currentDay || !event.over || event.active.id === event.over.id) return
+    const fromIndex = currentDay.activities.findIndex((item) => item.id === event.active.id)
+    const toIndex = currentDay.activities.findIndex((item) => item.id === event.over?.id)
+    void handleReorder(fromIndex, toIndex)
+  }
+
+  const handleSaveActivityForm = async (payload: ActivityUpsertPayload) => {
+    if (tripId === undefined || !currentDay || !activityFormState) return
+    setActionError(null)
+    if (activityFormState.mode === "create") {
+      if (currentDay.backendDayId === undefined) return
+      const updated = await itineraryApi.addActivity(tripId, currentDay.backendDayId, payload)
+      applyItineraryResponse(updated, { keepDayNumber: currentDay.dayNumber })
+      setSuccessMessage(t("itineraryPlanner.manual.addSuccess"))
+    } else {
+      const activityId = activityFormState.activity.backendActivityId
+      if (activityId === undefined) return
+      const updated = await itineraryApi.updateActivity(tripId, activityId, {
+        ...payload,
+        placeId: null,
+      })
+      applyItineraryResponse(updated, {
+        keepDayNumber: currentDay.dayNumber,
+        focusActivityId: activityFormState.activity.id,
+      })
+      setSuccessMessage(t("itineraryPlanner.manual.updateSuccess"))
+    }
+    setActivityFormState(null)
+  }
+
+  const handleConfirmDelete = async () => {
+    if (
+      tripId === undefined ||
+      !currentDay ||
+      !deletingActivity ||
+      deletingActivity.backendActivityId === undefined ||
+      isDeletingRef.current
+    ) {
+      return
+    }
+    isDeletingRef.current = true
+    setIsDeleting(true)
+    setActionError(null)
+    try {
+      const updated = await itineraryApi.deleteActivity(
+        tripId,
+        deletingActivity.backendActivityId
+      )
+      applyItineraryResponse(updated, { keepDayNumber: currentDay.dayNumber })
+      setDeletingActivity(null)
+      setSuccessMessage(t("itineraryPlanner.manual.deleteSuccess"))
+    } catch (error: unknown) {
+      setDeletingActivity(null)
+      if (error instanceof ApiError) {
+        setActionError({
+          message: t("itineraryPlanner.manual.errors.deleteFailed"),
+          code: error.code,
+        })
+      } else {
+        setActionError({
+          message: t("itineraryPlanner.manual.errors.deleteFailed"),
+          code: "ERR-UNKNOWN",
+        })
+      }
+    } finally {
+      isDeletingRef.current = false
+      setIsDeleting(false)
+    }
+  }
+
+  const activityFormInitialValues: ActivityFormValues = useMemo(() => {
+    if (activityFormState?.mode === "edit") {
+      const item = activityFormState.activity
+      return {
+        title: item.title,
+        startTime: item.time,
+        endTime: item.endTime,
+        location: item.location,
+        estimatedCost: String(item.estimatedCostVnd ?? 0),
+        description: item.note ?? "",
+        notes: extractUserNotes(item.rawNotes),
+      }
+    }
+    return {
+      title: "",
+      startTime: "09:00",
+      endTime: "10:00",
+      location: "",
+      estimatedCost: "0",
+      description: "",
+      notes: "",
+    }
+  }, [activityFormState])
 
   const resolvedActiveActivityId =
     currentDay &&
@@ -1307,20 +1583,52 @@ export default function ItineraryPlanner({ tripId }: { tripId?: number } = {}) {
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge variant="secondary">{t("common.estimatedBadge")}</Badge>
                   {tripId !== undefined && currentDay.backendDayId !== undefined && (
-                    <Button
-                      ref={suggestButtonRef}
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={openSuggestDrawer}
-                      className="min-h-[44px]"
-                    >
-                      <Sparkles aria-hidden="true" className="size-4" />
-                      {t("itineraryPlanner.suggestions.buttonLabel")}
-                    </Button>
+                    <>
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={() => {
+                          setActionError(null)
+                          setActivityFormState({ mode: "create" })
+                        }}
+                        className="min-h-[44px]"
+                      >
+                        <Plus aria-hidden="true" className="size-4" />
+                        {t("itineraryPlanner.manual.addButton")}
+                      </Button>
+                      <Button
+                        ref={suggestButtonRef}
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={openSuggestDrawer}
+                        className="min-h-[44px]"
+                      >
+                        <Sparkles aria-hidden="true" className="size-4" />
+                        {t("itineraryPlanner.suggestions.buttonLabel")}
+                      </Button>
+                    </>
                   )}
                 </div>
               </div>
+
+              {actionError && (
+                <div
+                  role="alert"
+                  className="flex items-start gap-2.5 rounded-2xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-foreground"
+                >
+                  <AlertTriangle
+                    aria-hidden="true"
+                    className="mt-0.5 size-4 shrink-0 text-destructive"
+                  />
+                  <div className="flex flex-1 flex-col gap-0.5">
+                    <p className="font-medium text-destructive">{actionError.message}</p>
+                    <p className="text-xs text-muted-foreground tabular-nums">
+                      {t("itineraryPlanner.errors.errorCode", { code: actionError.code })}
+                    </p>
+                  </div>
+                </div>
+              )}
 
               {currentDay.activities.length === 0 ? (
                 <div
@@ -1336,160 +1644,89 @@ export default function ItineraryPlanner({ tripId }: { tripId?: number } = {}) {
                   <p className="max-w-sm text-sm text-muted-foreground">
                     {t("itineraryPlanner.dayEmptyDescription")}
                   </p>
+                  {tripId !== undefined && currentDay.backendDayId !== undefined && (
+                    <Button
+                      type="button"
+                      className="mt-2 min-h-[44px]"
+                      onClick={() => {
+                        setActionError(null)
+                        setActivityFormState({ mode: "create" })
+                      }}
+                    >
+                      <Plus aria-hidden="true" className="size-4" />
+                      {t("itineraryPlanner.manual.addButton")}
+                    </Button>
+                  )}
                 </div>
               ) : (
-                <ul
-                  className="flex flex-col gap-3"
-                  aria-label={t("itineraryPlanner.dayActivitiesAria", {
-                    number: currentDay.dayNumber,
-                  })}
-                >
-                  {currentDay.activities.map((activity, index) => {
-                    const isSelected = activity.id === resolvedActiveActivityId
-                    const markerOrder = markerOrderByActivityId.get(activity.id)
-                    const hasCoord = markerOrder !== undefined
-                    const periodKey = periodFromTime(activity.time)
-
-                    return (
-                      <li
-                        key={activity.id}
-                        ref={(el) => {
-                          cardRefs.current[activity.id] = el
-                        }}
-                        className={cn(
-                          "rounded-2xl border bg-card p-4 transition-colors",
-                          isSelected
-                            ? "border-accent ring-2 ring-accent/40"
-                            : "border-border hover:border-primary/40"
-                        )}
+                <>
+                  <DndContext
+                    sensors={dndSensors}
+                    collisionDetection={closestCenter}
+                    onDragEnd={handleDragEnd}
+                  >
+                    <SortableContext
+                      items={currentDay.activities.map((activity) => activity.id)}
+                      strategy={verticalListSortingStrategy}
+                    >
+                      <ul
+                        className="flex flex-col gap-3"
+                        aria-label={t("itineraryPlanner.dayActivitiesAria", {
+                          number: currentDay.dayNumber,
+                        })}
                       >
-                        <div className="flex items-start gap-3">
-                          <button
-                            type="button"
-                            onClick={() => setActiveActivityId(activity.id)}
-                            aria-pressed={isSelected}
-                            className="flex flex-1 items-start gap-3 rounded-xl text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                          >
-                            <span
-                              className={cn(
-                                "mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-bold",
-                                hasCoord
-                                  ? isSelected
-                                    ? "bg-accent text-accent-foreground"
-                                    : "bg-primary text-primary-foreground"
-                                  : "bg-muted text-muted-foreground"
-                              )}
-                              aria-label={
-                                hasCoord
-                                  ? t("itineraryPlanner.markerOrderAria", { order: markerOrder })
-                                  : t("itineraryPlanner.markerNoCoordsAria")
+                        {currentDay.activities.map((activity, index) => {
+                          const periodKey = periodFromTime(activity.time)
+                          const formattedCost =
+                            activity.estimatedCostVnd > 0
+                              ? formatCurrency(
+                                  activity.estimatedCostVnd,
+                                  itineraryCurrency,
+                                  locale
+                                )
+                              : formatFreeCost(itineraryCurrency, locale, t)
+
+                          return (
+                            <SortableActivityCard
+                              key={activity.id}
+                              activity={activity}
+                              index={index}
+                              total={currentDay.activities.length}
+                              periodLabel={t(`itineraryPlanner.periods.${periodKey}`)}
+                              formattedCost={formattedCost}
+                              isSelected={activity.id === resolvedActiveActivityId}
+                              markerOrder={markerOrderByActivityId.get(activity.id)}
+                              disableDrag={isReordering}
+                              canMutate={
+                                tripId !== undefined && activity.backendActivityId !== undefined
                               }
-                            >
-                              {hasCoord ? (
-                                markerOrder
-                              ) : (
-                                <MapPinOff aria-hidden="true" className="size-3.5" />
-                              )}
-                            </span>
-
-                            <div className="min-w-0 flex-1">
-                              <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                                <span className="font-medium text-foreground">
-                                  {t(`itineraryPlanner.periods.${periodKey}`)}
-                                </span>
-                                <span>·</span>
-                                <span className="inline-flex items-center gap-1 tabular-nums">
-                                  <Clock aria-hidden="true" className="size-3" />
-                                  {activity.time} ({activity.duration})
-                                </span>
-                              </div>
-
-                              <h3 className="mt-1 font-heading text-base font-semibold text-foreground">
-                                {activity.title}
-                              </h3>
-
-                              <p className="mt-1 flex items-center gap-1.5 text-sm text-muted-foreground">
-                                <MapPin aria-hidden="true" className="size-3.5 shrink-0 text-primary" />
-                                <span className="truncate">
-                                  {activity.location || t("itineraryPlanner.locationFallback")}
-                                </span>
-                              </p>
-
-                              <div className="mt-2 flex flex-wrap items-center gap-2">
-                                <span className="text-xs font-medium text-foreground tabular-nums">
-                                  {activity.estimatedCostVnd > 0
-                                    ? formatCurrency(
-                                        activity.estimatedCostVnd,
-                                        itineraryCurrency,
-                                        locale
-                                      )
-                                    : formatFreeCost(itineraryCurrency, locale, t)}
-                                </span>
-                                {activity.isEstimated ? (
-                                  <Badge variant="secondary" className="text-[11px]">
-                                    {t("common.estimatedBadge")}
-                                  </Badge>
-                                ) : null}
-                                {!hasCoord ? (
-                                  <Badge variant="outline" className="text-[11px]">
-                                    {t("itineraryPlanner.missingCoordsBadge")}
-                                  </Badge>
-                                ) : null}
-                                {activity.isVerified !== undefined ? (
-                                  <Badge
-                                    variant={activity.isVerified ? "secondary" : "outline"}
-                                    className="gap-1 text-[11px]"
-                                  >
-                                    {activity.isVerified ? (
-                                      <BadgeCheck aria-hidden="true" className="size-3.5" />
-                                    ) : (
-                                      <BadgeX aria-hidden="true" className="size-3.5" />
-                                    )}
-                                    {activity.isVerified
-                                      ? t("itineraryPlanner.verifiedPlaceBadge")
-                                      : t("itineraryPlanner.unverifiedPlaceBadge")}
-                                  </Badge>
-                                ) : null}
-                              </div>
-
-                              {activity.note ? (
-                                <p className="mt-1.5 text-xs text-muted-foreground">{activity.note}</p>
-                              ) : null}
-                            </div>
-                          </button>
-
-                          {/* Nút đổi thứ tự thay thế kéo thả (accessibility) */}
-                          <div className="flex shrink-0 flex-col gap-1">
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon-sm"
-                              disabled={index === 0}
-                              onClick={() => handleMoveActivity(index, index - 1)}
-                              aria-label={t("itineraryPlanner.moveUpAria", {
-                                title: activity.title,
-                              })}
-                            >
-                              <MoveUp aria-hidden="true" className="size-4" />
-                            </Button>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon-sm"
-                              disabled={index === currentDay.activities.length - 1}
-                              onClick={() => handleMoveActivity(index, index + 1)}
-                              aria-label={t("itineraryPlanner.moveDownAria", {
-                                title: activity.title,
-                              })}
-                            >
-                              <MoveDown aria-hidden="true" className="size-4" />
-                            </Button>
-                          </div>
-                        </div>
-                      </li>
-                    )
-                  })}
-                </ul>
+                              reducedMotion={reducedMotion}
+                              locale={locale}
+                              t={t}
+                              registerCardRef={(el) => {
+                                cardRefs.current[activity.id] = el
+                              }}
+                              onSelect={() => setActiveActivityId(activity.id)}
+                              onMoveUp={() => void handleReorder(index, index - 1)}
+                              onMoveDown={() => void handleReorder(index, index + 1)}
+                              onEdit={() => {
+                                setActionError(null)
+                                setActivityFormState({ mode: "edit", activity })
+                              }}
+                              onDelete={() => {
+                                setActionError(null)
+                                setDeletingActivity(activity)
+                              }}
+                            />
+                          )
+                        })}
+                      </ul>
+                    </SortableContext>
+                  </DndContext>
+                  <p className="text-xs text-muted-foreground">
+                    {t("itineraryPlanner.reorderHint")}
+                  </p>
+                </>
               )}
             </div>
 
@@ -1505,6 +1742,7 @@ export default function ItineraryPlanner({ tripId }: { tripId?: number } = {}) {
                   points={mapPoints}
                   activeId={resolvedActiveActivityId}
                   onSelect={handleSelectFromMap}
+                  resizeSignal={mobileView}
                   className="h-[420px] lg:h-[540px]"
                 />
               </div>
@@ -1990,6 +2228,73 @@ export default function ItineraryPlanner({ tripId }: { tripId?: number } = {}) {
                   })}
                 </ul>
               )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {activityFormState && currentDay && (
+        <ActivityFormDialog
+          mode={activityFormState.mode}
+          initialValues={activityFormInitialValues}
+          onSubmit={handleSaveActivityForm}
+          onClose={() => setActivityFormState(null)}
+        />
+      )}
+
+      {deletingActivity && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-foreground/40 p-4 backdrop-blur-sm">
+          <div
+            ref={deleteDialogRef}
+            tabIndex={-1}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-activity-title"
+            className="flex w-full max-w-md flex-col gap-4 rounded-3xl border border-border bg-card p-6 shadow-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <div className="flex items-start gap-3">
+              <AlertTriangle
+                aria-hidden="true"
+                className="mt-0.5 size-5 shrink-0 text-destructive"
+              />
+              <div>
+                <h2 id="delete-activity-title" className="font-heading text-lg font-semibold">
+                  {t("itineraryPlanner.manual.deleteConfirmTitle")}
+                </h2>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  {t("itineraryPlanner.manual.deleteConfirmDescription", {
+                    title: deletingActivity.title,
+                  })}
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <Button
+                type="button"
+                variant="outline"
+                className="min-h-[44px]"
+                disabled={isDeleting}
+                onClick={() => setDeletingActivity(null)}
+              >
+                {t("itineraryPlanner.manual.cancel")}
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                className="min-h-[44px]"
+                disabled={isDeleting}
+                onClick={() => void handleConfirmDelete()}
+              >
+                {isDeleting && (
+                  <RotateCw
+                    aria-hidden="true"
+                    className="motion-safe:animate-spin motion-reduce:animate-none"
+                  />
+                )}
+                {isDeleting
+                  ? t("itineraryPlanner.manual.deletingButton")
+                  : t("itineraryPlanner.manual.deleteConfirmButton")}
+              </Button>
             </div>
           </div>
         </div>
