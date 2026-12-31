@@ -407,6 +407,23 @@ export const vi = {
     emptyTitle: "Chưa có lịch trình cho chuyến đi này",
     emptyDescription:
       "Nhấn “Tạo lịch trình bằng AI” để AI đề xuất kế hoạch theo ngày dựa trên thông tin chuyến đi của bạn.",
+    loadingItinerary: "Đang tải lịch trình…",
+    loadErrorTitle: "Không thể tải lịch trình",
+    loadForbiddenTitle: "Bạn không có quyền truy cập lịch trình này",
+    loadForbiddenDescription:
+      "Chuyến đi này thuộc về tài khoản khác. Quay lại tổng quan để xem các chuyến đi của bạn.",
+    loadNotFoundTitle: "Không tìm thấy chuyến đi",
+    loadNotFoundDescription: "Chuyến đi không tồn tại hoặc đã bị xóa.",
+    backToDashboard: "Quay lại tổng quan",
+    verifiedPlaceBadge: "Đã xác minh",
+    locationFallback: "Chưa xác định địa điểm",
+    summary: {
+      totalEstimatedCost: "Tổng chi phí dự kiến",
+      tripBudget: "Ngân sách chuyến đi",
+      versionLabel: "Phiên bản {{version}}",
+      budgetExceededBanner:
+        "Tổng chi phí ước tính ({{total}}) vượt ngân sách chuyến đi ({{budget}}).",
+    },
     confirmSuccess: "Đã lưu lịch trình bằng AI",
     activityDuration: "{{minutes}} phút",
     activityFree: "Miễn phí / 0 VND",

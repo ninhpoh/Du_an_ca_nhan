@@ -14,9 +14,12 @@ import {
   MoveUp,
   Plus,
   RotateCw,
+  SearchX,
+  ShieldAlert,
   Sparkles,
   X,
 } from "lucide-react"
+import { Link } from "wouter"
 
 import MapView, { type MapPoint } from "@/components/map/MapView"
 import { Badge } from "@/components/ui/badge"
@@ -30,8 +33,10 @@ import { ApiError } from "@/services/api-client"
 import {
   itineraryApi,
   type ActivitySuggestion,
+  type ConfirmedItineraryDay,
   type ItineraryPayload,
   type ItineraryPreview,
+  type ItineraryPreviewDay,
   type SuggestionPeriod,
 } from "@/services/itinerary-api"
 
@@ -295,9 +300,116 @@ function periodFromTime(time: string): DayPeriod {
   return "evening"
 }
 
+type LoadErrorKind = "forbidden" | "notFound" | "generic"
+
+interface LoadErrorState {
+  kind: LoadErrorKind
+  message: string
+  code: string
+}
+
+interface ItineraryMeta {
+  currentVersion: number | null
+  totalEstimatedCost: number
+  budget: number | null
+  budgetExceeded: boolean
+  isEstimated: boolean
+}
+
+const LOCATION_PREFIX = "Địa điểm:"
+
+function classifyLoadError(error: ApiError): LoadErrorKind {
+  if (error.status === 403 || error.code === "ERR-003") {
+    return "forbidden"
+  }
+  if (error.status === 404 || error.code === "ERR-002") {
+    return "notFound"
+  }
+  return "generic"
+}
+
+function extractLocationFromNotes(notes: string | null | undefined): string {
+  if (!notes) return ""
+  const trimmed = notes.trim()
+  if (!trimmed.startsWith(LOCATION_PREFIX)) return ""
+  const afterPrefix = trimmed.slice(LOCATION_PREFIX.length)
+  const pipeIndex = afterPrefix.indexOf("|")
+  const locationPart = pipeIndex >= 0 ? afterPrefix.slice(0, pipeIndex) : afterPrefix
+  return locationPart.trim()
+}
+
+function mapApiDaysToViewDays(
+  apiDays: ConfirmedItineraryDay[],
+  t: (key: TranslationKey, params?: TranslationParams) => string,
+  previewDays?: ItineraryPreviewDay[]
+): ItineraryDay[] {
+  const previewDaysByNumber = new Map(
+    (previewDays ?? []).map((day) => [day.dayNumber, day])
+  )
+  return [...apiDays]
+    .sort((a, b) => a.dayNumber - b.dayNumber)
+    .map((day) => {
+      const previewDay = previewDaysByNumber.get(day.dayNumber)
+      const sortedActivities = [...day.activities].sort(
+        (a, b) => parseTimeToMinutes(a.startTime) - parseTimeToMinutes(b.startTime)
+      )
+      const previewByKey = new Map(
+        (previewDay?.activities ?? []).map((item) => [
+          `${formatTimeLabel(item.startTime)}|${item.title.trim()}`,
+          item,
+        ])
+      )
+      return {
+        id: `day-${day.dayNumber}`,
+        backendDayId: day.id,
+        dayNumber: day.dayNumber,
+        date: day.date,
+        summary: day.summary ?? "",
+        activities: sortedActivities.map((activity, index) => {
+          const previewActivity =
+            previewByKey.get(`${formatTimeLabel(activity.startTime)}|${activity.title.trim()}`) ??
+            previewDay?.activities[index]
+          const rawLat = toFiniteCoord(activity.latitude ?? previewActivity?.latitude)
+          const rawLng = toFiniteCoord(activity.longitude ?? previewActivity?.longitude)
+          const hasValidCoords = rawLat !== null && rawLng !== null
+          const location =
+            activity.location?.trim() ||
+            previewActivity?.location?.trim() ||
+            extractLocationFromNotes(activity.notes)
+
+          return {
+            id: `activity-${activity.id}`,
+            period: periodFromTime(activity.startTime),
+            time: formatTimeLabel(activity.startTime),
+            duration: t("itineraryPlanner.activityDuration", {
+              minutes: Math.max(
+                0,
+                parseTimeToMinutes(activity.endTime) - parseTimeToMinutes(activity.startTime)
+              ),
+            }),
+            title: activity.title,
+            location,
+            lat: hasValidCoords ? rawLat : null,
+            lng: hasValidCoords ? rawLng : null,
+            estimatedCostVnd: Number(activity.estimatedCost ?? 0),
+            note: activity.description ?? undefined,
+            isVerified: activity.isVerified ?? previewActivity?.verified,
+            isEstimated: activity.isEstimated ?? true,
+          }
+        }),
+      }
+    })
+}
+
 export default function ItineraryPlanner({ tripId }: { tripId?: number } = {}) {
   const { locale, t } = useI18n()
   const isDemoMode = tripId === undefined
+  const [loadStatus, setLoadStatus] = useState<"loading" | "error" | "success">(() =>
+    isDemoMode ? "success" : "loading"
+  )
+  const [loadError, setLoadError] = useState<LoadErrorState | null>(null)
+  const [reloadKey, setReloadKey] = useState(0)
+  const [itineraryMeta, setItineraryMeta] = useState<ItineraryMeta | null>(null)
   const [days, setDays] = useState<ItineraryDay[]>(() => (isDemoMode ? INITIAL_DAYS : []))
   const [itineraryCurrency, setItineraryCurrency] = useState<string>("VND")
   const [selectedDayId, setSelectedDayId] = useState<string>(() =>
@@ -337,6 +449,68 @@ export default function ItineraryPlanner({ tripId }: { tripId?: number } = {}) {
 
   const hasItinerary = tripId !== undefined && days.length > 0
   const isPreviewOpen = preview !== null
+
+  useEffect(() => {
+    if (tripId === undefined) return
+    let cancelled = false
+
+    itineraryApi
+      .getItinerary(tripId)
+      .then((response) => {
+        if (cancelled) return
+        setItineraryCurrency((response.currency || "VND").trim().toUpperCase())
+        if (response.hasItinerary && response.days.length > 0) {
+          const mappedDays = mapApiDaysToViewDays(response.days, t)
+          const firstDay = mappedDays[0]
+          const firstWithCoords = firstDay?.activities.find(hasCoordinates)
+          setDays(mappedDays)
+          setSelectedDayId(firstDay?.id ?? "")
+          setActiveActivityId(firstWithCoords?.id ?? firstDay?.activities[0]?.id ?? null)
+          setItineraryMeta({
+            currentVersion: response.currentVersion ?? response.versionNumber ?? null,
+            totalEstimatedCost: Number(response.totalEstimatedCost ?? 0),
+            budget: response.budget === null || response.budget === undefined ? null : Number(response.budget),
+            budgetExceeded: Boolean(response.budgetExceeded),
+            isEstimated: response.isEstimated ?? true,
+          })
+        } else {
+          setDays([])
+          setSelectedDayId("")
+          setActiveActivityId(null)
+          setItineraryMeta(null)
+        }
+        setLoadError(null)
+        setLoadStatus("success")
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return
+        if (error instanceof ApiError) {
+          setLoadError({
+            kind: classifyLoadError(error),
+            message: error.message,
+            code: error.code,
+          })
+        } else {
+          setLoadError({
+            kind: "generic",
+            message: t("common.error"),
+            code: "ERR-UNKNOWN",
+          })
+        }
+        setLoadStatus("error")
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [tripId, reloadKey, t])
+
+  const handleRetryLoad = () => {
+    if (tripId === undefined) return
+    setLoadStatus("loading")
+    setLoadError(null)
+    setReloadKey((prev) => prev + 1)
+  }
 
   useEffect(() => {
     isConfirmingRef.current = isConfirming
@@ -525,61 +699,16 @@ export default function ItineraryPlanner({ tripId }: { tripId?: number } = {}) {
         })),
       }
       const confirmed = await itineraryApi.confirmGeneratedItinerary(tripId, payload)
-      const previewDaysByNumber = new Map(
-        preview.days.map((day) => [day.dayNumber, day])
-      )
-      const mappedDays: ItineraryDay[] = [...confirmed.days]
-        .sort((a, b) => a.dayNumber - b.dayNumber)
-        .map((day) => {
-          const previewDay = previewDaysByNumber.get(day.dayNumber)
-          const sortedActivities = [...day.activities].sort(
-            (a, b) => parseTimeToMinutes(a.startTime) - parseTimeToMinutes(b.startTime)
-          )
-          const previewByKey = new Map(
-            (previewDay?.activities ?? []).map((item) => [
-              `${formatTimeLabel(item.startTime)}|${item.title.trim()}`,
-              item,
-            ])
-          )
-          return {
-            id: `day-${day.dayNumber}`,
-            backendDayId: day.id,
-            dayNumber: day.dayNumber,
-            date: day.date,
-            summary: day.summary ?? "",
-            activities: sortedActivities.map((activity, index) => {
-              const previewActivity =
-                previewByKey.get(`${formatTimeLabel(activity.startTime)}|${activity.title.trim()}`) ??
-                previewDay?.activities[index]
-              const rawLat = toFiniteCoord(previewActivity?.latitude)
-              const rawLng = toFiniteCoord(previewActivity?.longitude)
-              const hasValidCoords = rawLat !== null && rawLng !== null
-              const location = previewActivity?.location?.trim() || activity.notes || ""
-
-              return {
-                id: `activity-${activity.id}`,
-                period: periodFromTime(activity.startTime),
-                time: formatTimeLabel(activity.startTime),
-                duration: t("itineraryPlanner.activityDuration", {
-                  minutes: Math.max(
-                    0,
-                    parseTimeToMinutes(activity.endTime) - parseTimeToMinutes(activity.startTime)
-                  ),
-                }),
-                title: activity.title,
-                location,
-                lat: hasValidCoords ? rawLat : null,
-                lng: hasValidCoords ? rawLng : null,
-                estimatedCostVnd: Number(activity.estimatedCost ?? 0),
-                note: activity.description ?? undefined,
-                isVerified: activity.isVerified ?? previewActivity?.verified,
-                isEstimated: true,
-              }
-            }),
-          }
-        })
+      const mappedDays = mapApiDaysToViewDays(confirmed.days, t, preview.days)
       setDays(mappedDays)
       setItineraryCurrency((confirmed.currency || preview.currency || "VND").trim().toUpperCase())
+      setItineraryMeta({
+        currentVersion: confirmed.currentVersion ?? confirmed.versionNumber ?? null,
+        totalEstimatedCost: Number(confirmed.totalEstimatedCost ?? 0),
+        budget: confirmed.budget === null || confirmed.budget === undefined ? null : Number(confirmed.budget),
+        budgetExceeded: Boolean(confirmed.budgetExceeded),
+        isEstimated: confirmed.isEstimated ?? true,
+      })
       const firstDay = mappedDays[0]
       setSelectedDayId(firstDay?.id ?? "")
       setActiveActivityId(firstDay?.activities[0]?.id ?? null)
@@ -611,7 +740,7 @@ export default function ItineraryPlanner({ tripId }: { tripId?: number } = {}) {
         id: activity.id,
         lat: activity.lat,
         lng: activity.lng,
-        label: activity.location,
+        label: activity.location || activity.title,
         subtitle: `${activity.time} · ${activity.title}`,
         order: markerOrder,
       })
@@ -710,6 +839,15 @@ export default function ItineraryPlanner({ tripId }: { tripId?: number } = {}) {
         return { ...day, activities: nextActivities }
       })
     )
+    setItineraryMeta((prev) => {
+      if (!prev) return prev
+      const nextTotal = prev.totalEstimatedCost + newItem.estimatedCostVnd
+      return {
+        ...prev,
+        totalEstimatedCost: nextTotal,
+        budgetExceeded: prev.budget !== null && nextTotal > prev.budget,
+      }
+    })
     setActiveActivityId(newItem.id)
     setAddedSuggestionKeys((prev) => [...prev, key])
     setSuccessMessage(
@@ -764,7 +902,112 @@ export default function ItineraryPlanner({ tripId }: { tripId?: number } = {}) {
 
   return (
     <div className="flex flex-col gap-5">
-      {tripId !== undefined && (
+      {!isDemoMode && loadStatus === "loading" && (
+        <div role="status" aria-live="polite" className="flex flex-col gap-4">
+          <span className="sr-only">{t("itineraryPlanner.loadingItinerary")}</span>
+          <div
+            aria-hidden="true"
+            className="h-24 w-full rounded-3xl border border-border bg-card p-5 motion-safe:animate-pulse motion-reduce:animate-none"
+          >
+            <div className="h-5 w-1/3 rounded-md bg-muted" />
+            <div className="mt-3 h-4 w-2/3 rounded-md bg-muted" />
+          </div>
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+            <div className="flex flex-col gap-3 lg:col-span-6">
+              {Array.from({ length: 3 }).map((_, index) => (
+                <div
+                  key={index}
+                  aria-hidden="true"
+                  className="flex flex-col gap-2 rounded-2xl border border-border bg-card p-4 motion-safe:animate-pulse motion-reduce:animate-none"
+                >
+                  <div className="h-4 w-1/3 rounded-md bg-muted" />
+                  <div className="h-5 w-2/3 rounded-md bg-muted" />
+                  <div className="h-4 w-1/2 rounded-md bg-muted" />
+                </div>
+              ))}
+            </div>
+            <div
+              aria-hidden="true"
+              className="hidden h-[420px] rounded-3xl border border-border bg-muted lg:col-span-6 lg:block lg:h-[540px] motion-safe:animate-pulse motion-reduce:animate-none"
+            />
+          </div>
+        </div>
+      )}
+
+      {!isDemoMode && loadStatus === "error" && loadError?.kind === "forbidden" && (
+        <div
+          role="alert"
+          className="flex flex-col items-start gap-3 rounded-3xl border border-destructive/40 bg-destructive/10 p-6 text-destructive"
+        >
+          <div className="flex items-center gap-2">
+            <ShieldAlert aria-hidden="true" className="size-5 shrink-0" />
+            <h2 className="font-heading text-xl font-semibold">
+              {t("itineraryPlanner.loadForbiddenTitle")}
+            </h2>
+          </div>
+          <p className="text-sm text-foreground">
+            {t("itineraryPlanner.loadForbiddenDescription")}
+          </p>
+          <p className="text-xs tabular-nums">
+            {t("itineraryPlanner.errors.errorCode", { code: loadError.code })}
+          </p>
+          <Button asChild className="min-h-[44px]">
+            <Link href="/dashboard">{t("itineraryPlanner.backToDashboard")}</Link>
+          </Button>
+        </div>
+      )}
+
+      {!isDemoMode && loadStatus === "error" && loadError?.kind === "notFound" && (
+        <div
+          role="alert"
+          className="flex flex-col items-center gap-3 rounded-3xl border border-dashed border-border bg-card px-6 py-12 text-center"
+        >
+          <SearchX aria-hidden="true" className="size-10 text-primary" />
+          <h2 className="font-heading text-xl font-semibold">
+            {t("itineraryPlanner.loadNotFoundTitle")}
+          </h2>
+          <p className="max-w-md text-sm text-muted-foreground">
+            {t("itineraryPlanner.loadNotFoundDescription")}
+          </p>
+          <p className="text-xs text-muted-foreground tabular-nums">
+            {t("itineraryPlanner.errors.errorCode", { code: loadError.code })}
+          </p>
+          <Button asChild className="mt-2 min-h-[44px]">
+            <Link href="/dashboard">{t("itineraryPlanner.backToDashboard")}</Link>
+          </Button>
+        </div>
+      )}
+
+      {!isDemoMode && loadStatus === "error" && loadError?.kind === "generic" && (
+        <div
+          role="alert"
+          className="flex flex-col items-start gap-3 rounded-3xl border border-destructive/40 bg-destructive/10 p-6 text-destructive"
+        >
+          <div className="flex items-center gap-2">
+            <AlertTriangle aria-hidden="true" className="size-5 shrink-0" />
+            <h2 className="font-heading text-lg font-semibold">
+              {t("itineraryPlanner.loadErrorTitle")}
+            </h2>
+          </div>
+          <p className="text-sm text-foreground">{loadError.message}</p>
+          <p className="text-xs tabular-nums">
+            {t("itineraryPlanner.errors.errorCode", { code: loadError.code })}
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            className="min-h-[44px]"
+            onClick={handleRetryLoad}
+          >
+            <RotateCw aria-hidden="true" />
+            {t("common.retry")}
+          </Button>
+        </div>
+      )}
+
+      {loadStatus === "success" && (
+        <>
+          {tripId !== undefined && (
         <section
           aria-labelledby="ai-generate-heading"
           className="flex flex-col gap-4 rounded-3xl border border-border bg-card p-4 sm:p-5"
@@ -910,6 +1153,65 @@ export default function ItineraryPlanner({ tripId }: { tripId?: number } = {}) {
 
       {currentDay && (
         <>
+          {!isDemoMode && itineraryMeta && (
+            <section
+              aria-label={t("itineraryPlanner.summary.totalEstimatedCost")}
+              className="flex flex-col gap-3 rounded-3xl border border-border bg-card p-4 sm:p-5"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div className="flex flex-col gap-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs text-muted-foreground">
+                      {t("itineraryPlanner.summary.totalEstimatedCost")}
+                    </span>
+                    <Badge variant="secondary">{t("common.estimatedBadge")}</Badge>
+                    {itineraryMeta.currentVersion !== null && (
+                      <Badge variant="outline" className="tabular-nums">
+                        {t("itineraryPlanner.summary.versionLabel", {
+                          version: itineraryMeta.currentVersion,
+                        })}
+                      </Badge>
+                    )}
+                  </div>
+                  <p className="font-heading text-xl font-semibold tabular-nums text-foreground">
+                    {formatCurrency(itineraryMeta.totalEstimatedCost, itineraryCurrency, locale)}
+                  </p>
+                </div>
+                {itineraryMeta.budget !== null && (
+                  <div className="flex flex-col gap-1 sm:items-end">
+                    <span className="text-xs text-muted-foreground">
+                      {t("itineraryPlanner.summary.tripBudget")}
+                    </span>
+                    <p className="font-heading text-lg font-semibold tabular-nums text-foreground">
+                      {formatCurrency(itineraryMeta.budget, itineraryCurrency, locale)}
+                    </p>
+                  </div>
+                )}
+              </div>
+              {itineraryMeta.budgetExceeded && itineraryMeta.budget !== null && (
+                <div
+                  role="alert"
+                  className="flex items-start gap-2.5 rounded-2xl border border-accent/60 bg-accent/15 px-4 py-3 text-sm text-foreground"
+                >
+                  <AlertTriangle
+                    aria-hidden="true"
+                    className="mt-0.5 size-4 shrink-0 text-accent"
+                  />
+                  <span>
+                    {t("itineraryPlanner.summary.budgetExceededBanner", {
+                      total: formatCurrency(
+                        itineraryMeta.totalEstimatedCost,
+                        itineraryCurrency,
+                        locale
+                      ),
+                      budget: formatCurrency(itineraryMeta.budget, itineraryCurrency, locale),
+                    })}
+                  </span>
+                </div>
+              )}
+            </section>
+          )}
+
           {/* Thanh chọn ngày */}
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div
@@ -1108,7 +1410,9 @@ export default function ItineraryPlanner({ tripId }: { tripId?: number } = {}) {
 
                               <p className="mt-1 flex items-center gap-1.5 text-sm text-muted-foreground">
                                 <MapPin aria-hidden="true" className="size-3.5 shrink-0 text-primary" />
-                                <span className="truncate">{activity.location}</span>
+                                <span className="truncate">
+                                  {activity.location || t("itineraryPlanner.locationFallback")}
+                                </span>
                               </p>
 
                               <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -1131,10 +1435,19 @@ export default function ItineraryPlanner({ tripId }: { tripId?: number } = {}) {
                                     {t("itineraryPlanner.missingCoordsBadge")}
                                   </Badge>
                                 ) : null}
-                                {activity.isVerified === false ? (
-                                  <Badge variant="outline" className="gap-1 text-[11px]">
-                                    <BadgeX aria-hidden="true" className="size-3.5" />
-                                    {t("itineraryPlanner.unverifiedPlaceBadge")}
+                                {activity.isVerified !== undefined ? (
+                                  <Badge
+                                    variant={activity.isVerified ? "secondary" : "outline"}
+                                    className="gap-1 text-[11px]"
+                                  >
+                                    {activity.isVerified ? (
+                                      <BadgeCheck aria-hidden="true" className="size-3.5" />
+                                    ) : (
+                                      <BadgeX aria-hidden="true" className="size-3.5" />
+                                    )}
+                                    {activity.isVerified
+                                      ? t("itineraryPlanner.verifiedPlaceBadge")
+                                      : t("itineraryPlanner.unverifiedPlaceBadge")}
                                   </Badge>
                                 ) : null}
                               </div>
@@ -1680,6 +1993,8 @@ export default function ItineraryPlanner({ tripId }: { tripId?: number } = {}) {
             </div>
           </div>
         </div>
+      )}
+        </>
       )}
     </div>
   )

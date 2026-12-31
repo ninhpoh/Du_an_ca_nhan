@@ -409,6 +409,23 @@ export const en: TranslationSchema = {
     emptyTitle: "No itinerary yet for this trip",
     emptyDescription:
       "Click “Generate itinerary with AI” to get a day-by-day plan based on your trip details.",
+    loadingItinerary: "Loading itinerary…",
+    loadErrorTitle: "Unable to load itinerary",
+    loadForbiddenTitle: "You do not have access to this itinerary",
+    loadForbiddenDescription:
+      "This trip belongs to another account. Go back to the dashboard to see your trips.",
+    loadNotFoundTitle: "Trip not found",
+    loadNotFoundDescription: "This trip does not exist or has been removed.",
+    backToDashboard: "Back to dashboard",
+    verifiedPlaceBadge: "Verified",
+    locationFallback: "Location not specified",
+    summary: {
+      totalEstimatedCost: "Total estimated cost",
+      tripBudget: "Trip budget",
+      versionLabel: "Version {{version}}",
+      budgetExceededBanner:
+        "Total estimated cost ({{total}}) exceeds trip budget ({{budget}}).",
+    },
     confirmSuccess: "AI itinerary saved",
     activityDuration: "{{minutes}} min",
     activityFree: "Free / 0 VND",

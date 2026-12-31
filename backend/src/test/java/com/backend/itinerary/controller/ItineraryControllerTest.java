@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -26,6 +27,7 @@ import com.backend.itinerary.dto.ItineraryResponseDto;
 import com.backend.itinerary.dto.SuggestActivitiesRequest;
 import com.backend.itinerary.service.ActivityRecommendationService;
 import com.backend.itinerary.service.ItineraryGenerationService;
+import com.backend.itinerary.service.ItineraryQueryService;
 import com.backend.security.JwtAuthenticationFilter;
 import com.backend.security.JwtService;
 import java.math.BigDecimal;
@@ -87,6 +89,9 @@ class ItineraryControllerTest {
 
     @MockitoBean
     private ItineraryGenerationService itineraryGenerationService;
+
+    @MockitoBean
+    private ItineraryQueryService itineraryQueryService;
 
     @MockitoBean
     private ActivityRecommendationService activityRecommendationService;
@@ -501,5 +506,134 @@ class ItineraryControllerTest {
                         .header("Authorization", "Bearer " + token))
                 .andExpect(status().isServiceUnavailable())
                 .andExpect(jsonPath("$.code").value("ERR-005"));
+    }
+
+    @Test
+    void shouldReturn200WithDailyItineraryWhenOwnerRequests() throws Exception {
+        String token = jwtService.generateAccessToken(42L, "traveler@example.com");
+        ItineraryResponseDto dto = new ItineraryResponseDto(
+                500L,
+                100L,
+                true,
+                2,
+                2,
+                "ACTIVE",
+                new BigDecimal("800000.00"),
+                new BigDecimal("500000.00"),
+                "VND",
+                true,
+                true,
+                "Asia/Ho_Chi_Minh",
+                List.of(new ItineraryResponseDto.DayResponse(
+                        501L,
+                        1,
+                        LocalDate.of(2026, 12, 20),
+                        "Trung tâm Đà Nẵng",
+                        List.of(new ItineraryResponseDto.ActivityResponse(
+                                601L,
+                                "Ăn sáng mì Quảng",
+                                "Món địa phương",
+                                "19 Trần Bình Trọng, Đà Nẵng",
+                                16.0678,
+                                108.2208,
+                                LocalTime.of(8, 0),
+                                LocalTime.of(9, 0),
+                                new BigDecimal("120000.00"),
+                                true,
+                                "Địa điểm: Quán Mì Quảng Bà Mua",
+                                "PLANNED",
+                                88L,
+                                true
+                        ))
+                ))
+        );
+        when(itineraryQueryService.getItinerary(100L, 42L)).thenReturn(dto);
+
+        mockMvc.perform(get("/api/trips/100/itinerary")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.itineraryId").value(500))
+                .andExpect(jsonPath("$.tripId").value(100))
+                .andExpect(jsonPath("$.hasItinerary").value(true))
+                .andExpect(jsonPath("$.currentVersion").value(2))
+                .andExpect(jsonPath("$.versionNumber").value(2))
+                .andExpect(jsonPath("$.totalEstimatedCost").value(800000.00))
+                .andExpect(jsonPath("$.budget").value(500000.00))
+                .andExpect(jsonPath("$.currency").value("VND"))
+                .andExpect(jsonPath("$.budgetExceeded").value(true))
+                .andExpect(jsonPath("$.isEstimated").value(true))
+                .andExpect(jsonPath("$.timezone").value("Asia/Ho_Chi_Minh"))
+                .andExpect(jsonPath("$.days", hasSize(1)))
+                .andExpect(jsonPath("$.days[0].dayNumber").value(1))
+                .andExpect(jsonPath("$.days[0].activities[0].title").value("Ăn sáng mì Quảng"))
+                .andExpect(jsonPath("$.days[0].activities[0].location").value("19 Trần Bình Trọng, Đà Nẵng"))
+                .andExpect(jsonPath("$.days[0].activities[0].latitude").value(16.0678))
+                .andExpect(jsonPath("$.days[0].activities[0].longitude").value(108.2208))
+                .andExpect(jsonPath("$.days[0].activities[0].isEstimated").value(true))
+                .andExpect(jsonPath("$.days[0].activities[0].placeId").value(88))
+                .andExpect(jsonPath("$.days[0].activities[0].isVerified").value(true));
+    }
+
+    @Test
+    void shouldReturn200WithEmptyDaysWhenTripHasNoItinerary() throws Exception {
+        String token = jwtService.generateAccessToken(42L, "traveler@example.com");
+        ItineraryResponseDto emptyDto = new ItineraryResponseDto(
+                null,
+                100L,
+                false,
+                null,
+                null,
+                null,
+                new BigDecimal("0.00"),
+                new BigDecimal("500000.00"),
+                "VND",
+                false,
+                true,
+                "Asia/Ho_Chi_Minh",
+                List.of()
+        );
+        when(itineraryQueryService.getItinerary(100L, 42L)).thenReturn(emptyDto);
+
+        mockMvc.perform(get("/api/trips/100/itinerary")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.tripId").value(100))
+                .andExpect(jsonPath("$.hasItinerary").value(false))
+                .andExpect(jsonPath("$.totalEstimatedCost").value(0.0))
+                .andExpect(jsonPath("$.days", hasSize(0)));
+    }
+
+    @Test
+    void shouldReturn401Err004WhenGettingItineraryWithoutToken() throws Exception {
+        mockMvc.perform(get("/api/trips/100/itinerary"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("ERR-004"));
+
+        verify(itineraryQueryService, never()).getItinerary(any(), any());
+    }
+
+    @Test
+    void shouldReturn403Err003WhenNonOwnerGetsItinerary() throws Exception {
+        String token = jwtService.generateAccessToken(42L, "traveler@example.com");
+        when(itineraryQueryService.getItinerary(100L, 42L))
+                .thenThrow(new ForbiddenException("Bạn không có quyền xem lịch trình của chuyến đi này"));
+
+        mockMvc.perform(get("/api/trips/100/itinerary")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("ERR-003"))
+                .andExpect(jsonPath("$.days").doesNotExist());
+    }
+
+    @Test
+    void shouldReturn404Err002WhenGettingItineraryForMissingTrip() throws Exception {
+        String token = jwtService.generateAccessToken(42L, "traveler@example.com");
+        when(itineraryQueryService.getItinerary(999L, 42L))
+                .thenThrow(new ResourceNotFoundException("Không tìm thấy chuyến đi"));
+
+        mockMvc.perform(get("/api/trips/999/itinerary")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("ERR-002"));
     }
 }

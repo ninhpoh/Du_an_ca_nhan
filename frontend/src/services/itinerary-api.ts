@@ -54,9 +54,13 @@ export interface ConfirmedItineraryActivity {
   id: number
   title: string
   description: string | null
+  location?: string | null
+  latitude?: number | null
+  longitude?: number | null
   startTime: string
   endTime: string
   estimatedCost: number | null
+  isEstimated?: boolean
   notes: string | null
   status: string
   placeId?: number | null
@@ -72,12 +76,34 @@ export interface ConfirmedItineraryDay {
 }
 
 export interface ConfirmedItinerary {
-  itineraryId: number
+  itineraryId: number | null
   tripId: number
-  versionNumber: number
-  status: string
+  hasItinerary?: boolean
+  currentVersion?: number | null
+  versionNumber: number | null
+  status: string | null
   totalEstimatedCost: number
+  budget?: number | null
   currency: string
+  budgetExceeded?: boolean
+  isEstimated?: boolean
+  timezone?: string
+  days: ConfirmedItineraryDay[]
+}
+
+export interface ItineraryResponse {
+  itineraryId: number | null
+  tripId: number
+  hasItinerary: boolean
+  currentVersion: number | null
+  versionNumber: number | null
+  status: string | null
+  totalEstimatedCost: number
+  budget: number | null
+  currency: string
+  budgetExceeded: boolean
+  isEstimated: boolean
+  timezone: string
   days: ConfirmedItineraryDay[]
 }
 
@@ -107,6 +133,9 @@ export interface ActivitySuggestion {
 const AI_REQUEST_TIMEOUT_MS = 60_000
 
 export const itineraryApi = {
+  getItinerary(tripId: number): Promise<ItineraryResponse> {
+    return apiClient.get<ItineraryResponse>(`/api/trips/${tripId}/itinerary`)
+  },
   generateItinerary(
     tripId: number,
     payload: GenerateItineraryPayload

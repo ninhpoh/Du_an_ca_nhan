@@ -394,13 +394,29 @@ public class ItineraryGenerationService {
                 entity.setStatus(ACTIVITY_STATUS_PLANNED);
                 Activity savedActivity = activityRepository.save(entity);
 
+                String resolvedLocation = resolvedPlace != null && StringUtils.hasText(resolvedPlace.getAddress())
+                        ? resolvedPlace.getAddress().trim()
+                        : (resolvedPlace != null && StringUtils.hasText(resolvedPlace.getName())
+                                ? resolvedPlace.getName().trim()
+                                : (StringUtils.hasText(activity.location()) ? activity.location().trim() : null));
+                Double resolvedLat = resolvedPlace != null && resolvedPlace.getLatitude() != null
+                        ? Double.valueOf(resolvedPlace.getLatitude().doubleValue())
+                        : activity.latitude();
+                Double resolvedLng = resolvedPlace != null && resolvedPlace.getLongitude() != null
+                        ? Double.valueOf(resolvedPlace.getLongitude().doubleValue())
+                        : activity.longitude();
+
                 activityResponses.add(new ItineraryResponseDto.ActivityResponse(
                         savedActivity.getId(),
                         savedActivity.getTitle(),
                         savedActivity.getDescription(),
+                        resolvedLocation,
+                        resolvedLat,
+                        resolvedLng,
                         activity.startTime(),
                         activity.endTime(),
                         savedActivity.getEstimatedCost(),
+                        true,
                         savedActivity.getNotes(),
                         savedActivity.getStatus(),
                         placeId,
@@ -446,13 +462,22 @@ public class ItineraryGenerationService {
         version.setCreatedBy(userId);
         itineraryVersionRepository.save(version);
 
+        boolean budgetExceeded = trip.getBudget() != null
+                && totalEstimatedCost.compareTo(trip.getBudget()) > 0;
+
         return new ItineraryResponseDto(
                 itinerary.getId(),
                 trip.getId(),
+                true,
+                versionNumber,
                 versionNumber,
                 itinerary.getStatus(),
                 totalEstimatedCost,
+                trip.getBudget(),
                 trip.getCurrency(),
+                budgetExceeded,
+                true,
+                DEFAULT_TIMEZONE,
                 dayResponses
         );
     }

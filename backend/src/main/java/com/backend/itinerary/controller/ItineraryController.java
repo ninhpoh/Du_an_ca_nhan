@@ -8,12 +8,14 @@ import com.backend.itinerary.dto.ItineraryResponseDto;
 import com.backend.itinerary.dto.SuggestActivitiesRequest;
 import com.backend.itinerary.service.ActivityRecommendationService;
 import com.backend.itinerary.service.ItineraryGenerationService;
+import com.backend.itinerary.service.ItineraryQueryService;
 import com.backend.security.JwtPrincipal;
 import jakarta.validation.Valid;
 import java.util.List;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -26,15 +28,26 @@ import org.springframework.web.bind.annotation.RestController;
 public class ItineraryController {
 
     private final ItineraryGenerationService itineraryGenerationService;
+    private final ItineraryQueryService itineraryQueryService;
     private final ActivityRecommendationService activityRecommendationService;
 
     @Autowired
     public ItineraryController(
             ItineraryGenerationService itineraryGenerationService,
+            ItineraryQueryService itineraryQueryService,
             ActivityRecommendationService activityRecommendationService
     ) {
         this.itineraryGenerationService = itineraryGenerationService;
+        this.itineraryQueryService = itineraryQueryService;
         this.activityRecommendationService = activityRecommendationService;
+    }
+
+    @GetMapping
+    public ItineraryResponseDto getItinerary(
+            @AuthenticationPrincipal JwtPrincipal principal,
+            @PathVariable("tripId") Long tripId
+    ) {
+        return itineraryQueryService.getItinerary(tripId, principal.userId());
     }
 
     @PostMapping("/generate")
